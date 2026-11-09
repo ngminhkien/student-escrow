@@ -11,7 +11,6 @@ import AuthForm from "../features/auth/AuthForm";
 import ChainExplorer from "../features/chain/ChainExplorer";
 import AnalyticsPage from "../features/analytics/AnalyticsPage";
 import ReceiptView from "../features/chain/ReceiptView";
-import { ReceiptLink } from "../features/chain/ReceiptLink";
 import TransactionJournal from "../features/transactions/TransactionJournal";
 import AppShell from "./AppShell";
 import type { WorkspaceTab } from "./AppShell";
@@ -33,7 +32,6 @@ const receiptInUrl = () => new URLSearchParams(location.search).get("tx");
 export default function App() {
   const { session, changeSession, expired } = useSession();
   const [receipt, setReceipt] = useState(receiptInUrl);
-  const [lastReceipt, setLastReceipt] = useState("");
   const [linkedState, setLinkedState] = useState<{ token: string; value: LinkedWallet } | null>(null);
   const linked = linkedState?.token === session?.accessToken ? linkedState?.value ?? null : null;
   const admin = isAdminAccount(session);
@@ -66,7 +64,7 @@ export default function App() {
   const funds = useWalletFunds(linked?.address ?? wallet.account, !!session && !custodial && !!linked && network.status === "Ready", liveRevision);
   const ledger = useWalletAccount(identity, custodial, liveRevision);
   const working = !!busy || walletSession.checking;
-  useEffect(() => { setLinkedState(null); setNotice(""); setError(""); setLastReceipt(""); }, [identity]);
+  useEffect(() => { setLinkedState(null); setNotice(""); setError(""); }, [identity]);
   useEffect(() => {
     const follow = () => { const value = receiptInUrl(); setReceipt(value); if (value) setTab("chain"); };
     window.addEventListener("popstate", follow);
@@ -94,13 +92,12 @@ export default function App() {
   const run: RunAction = async (label, action, options) => {
     if (running.current || currentIdentity.current !== identity) return;
     if (session && Date.now() >= new Date(session.expiresAt).getTime()) { changeSession(null); return; }
-    running.current = true; setBusy(label); setError(""); setNotice(""); setLastReceipt("");
+    running.current = true; setBusy(label); setError(""); setNotice("");
     try { await action(); if (currentIdentity.current === identity) setNotice(label + ": hoàn tất."); }
     catch (failure) { if (currentIdentity.current === identity && !options?.inlineError) setError(errorMessage(failure)); }
     finally { running.current = false; setBusy(""); setRevision(value => value + 1); }
   };
   const record = (transaction: TxRecord) => {
-    if (transaction.phase === "confirmed") setLastReceipt(transaction.hash);
     setTransactions(previous => {
       const next = [transaction, ...previous.filter(t => t.hash !== transaction.hash)].slice(0, 30);
       try { sessionStorage.setItem("escrow.transactions", JSON.stringify(next)); } catch { /* Keep the journal in memory when browser storage is full. */ }
@@ -143,7 +140,7 @@ export default function App() {
     {session && tab !== "chain" && walletSession.error && <p className="banner" role="alert">{walletSession.error}</p>}
     {session && tab !== "chain" && linked && !linked.linked && <div id="wallet-access-warning" className="banner onboarding-banner" role="alert"><div><strong>Hoàn tất thiết lập tài khoản</strong><p>Tài khoản chưa liên kết ví. Các nút chức năng đang bị khóa. Kết nối và ký liên kết ví một lần để bắt đầu sử dụng.</p></div><button className="secondary" onClick={() => setTab("account")}>Thiết lập ví</button></div>}
     {session && network.status !== "Ready" && <p className="banner">Kết nối blockchain chưa sẵn sàng. Bạn vẫn có thể xem tài khoản; các giao dịch sẽ mở khi kết nối được khôi phục.</p>}
-    <div className="feedback" aria-live="polite">{busy && <p role="status">{busy}…{!custodial && " Nếu có yêu cầu ký, hãy mở MetaMask."}</p>}{(error || expired) && <p className="banner" role="alert">{error || "Phiên đăng nhập hết hạn. Đăng nhập lại để tiếp tục."}</p>}{notice && <p role="status">{notice}{lastReceipt && tab !== "chain" && <> <ReceiptLink hash={lastReceipt}>Xem biên lai</ReceiptLink></>}</p>}</div>
+    <div className="feedback" aria-live="polite">{busy && <p role="status">{busy}…{!custodial && " Nếu có yêu cầu ký, hãy mở MetaMask."}</p>}{(error || expired) && <p className="banner" role="alert">{error || "Phiên đăng nhập hết hạn. Đăng nhập lại để tiếp tục."}</p>}{notice && <p role="status">{notice}</p>}</div>
     {tab === "account" && (session ? <AccountPanel key={identity} session={session} account={account} canSign={canSign && !!linked && (!linked.linked || matched)} network={network} busy={working} run={run} onLinked={onLinked} revision={liveRevision} chooseWallet={wallet.changeAccount} ledger={ledger?.value} />
       : receipt ? <div className="receipt-public"><ReceiptView hash={receipt} network={network} standalone /><div className="receipt-public-note"><p>Ai có link này đều xem được biên lai, không cần tài khoản.</p><a className="button secondary" href={location.pathname}>Đăng nhập</a></div></div>
       : <AuthForm busy={!!busy} run={run} onSession={value => { changeSession(value); setTab(isAdminAccount(value) ? "admin" : "orders"); }} />)}

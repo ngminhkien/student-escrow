@@ -4,8 +4,8 @@ import { pendingTimestamp } from "../infrastructure/wallet/useWallet";
 import { pollWhileVisible } from "../shared/pollWhileVisible";
 import type { NetworkStatus } from "../domain/types";
 
-const POLL_MS = 2000;
-const CLOCK_EVERY_POLLS = 3;
+const POLL_MS = 1000;
+const CLOCK_EVERY_POLLS = 5;
 
 // The worker's checkpoint moving means SQL now knows about a new block, which is the moment every open screen should reload.
 export function useReadiness(revision: number) {

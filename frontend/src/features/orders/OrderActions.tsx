@@ -165,7 +165,7 @@ export default function OrderActions({ session, account, canSign, network, chain
       {allowed.resolve && <div className="resolution"><label>Phần Seller được hưởng (%)<input type="number" min={0} max={100} step="0.01" value={percent} onChange={e => setPercent(e.target.value)} /></label>
         {preview && <p>Buyer hoàn {formatVnd(preview.buyer)} · Seller thực nhận {formatVnd(preview.seller)} · Phí {formatVnd(preview.fee)} <span className="small muted">({eth(preview.buyer.toString())} / {eth(preview.seller.toString())} / {eth(preview.fee.toString())} ETH)</span></p>}
         {button("resolve", "Phân xử và thanh toán")}</div>}
-      {view.chain?.state === "Disputed" && !sameAddress(account, draft.arbiter) && <p>Đang chờ Arbiter của đơn phân xử. Buyer/Seller có thể bổ sung bằng chứng. Nếu Arbiter không phân xử sau 30 ngày, bên nào cũng có thể yêu cầu chia đôi số tiền.</p>}
+      {view.chain?.state === "Disputed" && !sameAddress(account, draft.arbiter) && <p>Đang chờ Arbiter của đơn phân xử. Buyer/Seller có thể bổ sung bằng chứng.</p>}
       <div className="row secondary-order-actions">
         {(buyer || seller) && <button className="secondary" disabled={disabled || !allowed.dispute}
           title={allowed.dispute ? "" : view.chain?.state === "Disputed" ? "Đơn đang tranh chấp." : view.chain?.state === "Delivered" ? "Đã hết hạn phản hồi hoặc đơn chưa sẵn sàng." : "Chỉ mở tranh chấp sau khi Seller xác nhận bàn giao trên chain."}
@@ -174,7 +174,8 @@ export default function OrderActions({ session, account, canSign, network, chain
           title={allowed.refund ? "" : "Chỉ hoàn tiền khi đã quá hạn giao và Seller chưa bàn giao."}
           onClick={() => void run("Hoàn tiền do quá hạn giao", () => transact("refund"), { inlineError: true })}>Hoàn tiền do quá hạn giao</button>}
         {button("claim", "Nhận tiền sau hạn phản hồi")}
-        {button("timeout", "Chia đôi do quá hạn phân xử")}
+        {/* Tạm tắt: bỏ comment dòng dưới để mở lại nút chia đôi khi Arbiter quá hạn phân xử. */}
+        {/* {button("timeout", "Chia đôi do quá hạn phân xử")} */}
         {allowed.cancel && (buyer || view.chain?.state === "Accepted") && <button className="secondary" disabled={disabled} onClick={() => void run("Hủy đơn", () => transact("cancel"), { inlineError: true })}>Hủy đơn</button>}
       </div>
       {!allowed.accept && standard.terms && <details className="applied-terms"><summary>Điều khoản giao dịch của đơn</summary><StandardTermsPanel {...standard} /></details>}
