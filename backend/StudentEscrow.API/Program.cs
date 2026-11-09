@@ -21,6 +21,8 @@ using StudentEscrow.Infrastructure.Ledger;
 using StudentEscrow.Infrastructure.Payments;
 using StudentEscrow.Application.Risk;
 using StudentEscrow.Infrastructure.Risk;
+using StudentEscrow.Application.Jobs;
+using StudentEscrow.Infrastructure.Jobs;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
@@ -117,11 +119,28 @@ if (payments.MockEnabled && !builder.Environment.IsDevelopment())
     throw new InvalidOperationException("The mock payment gateway is allowed only in Development.");
 payments.WebhookSecretFile = Path.GetFullPath(payments.WebhookSecretFile, builder.Environment.ContentRootPath);
 builder.Services.AddSingleton(payments);
+var sepay = builder.Configuration.GetSection("Sepay").Get<SepaySettings>() ?? new SepaySettings();
+sepay.Validate(payments.MockEnabled);
+builder.Services.AddSingleton(sepay);
+// SePay reaches the API through ngrok, whose host would otherwise be refused by host filtering.
+if (sepay.Enabled && !string.IsNullOrWhiteSpace(sepay.PublicHost))
+    builder.Configuration["AllowedHosts"] = (builder.Configuration["AllowedHosts"] ?? "localhost") + ";" + sepay.PublicHost.Trim();
+builder.Services.AddScoped<SepayService>();
+builder.Services.AddHostedService<DepositPayoutWorker>();
 // While payments are off nothing is signed or accepted, so no secret needs to exist: a random one verifies nothing.
 builder.Services.AddSingleton(_ => payments.MockEnabled
     ? PaymentSigner.Load(payments, builder.Environment.IsDevelopment())
     : new PaymentSigner(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
 builder.Services.AddScoped<DepositService>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("Roles").Get<RoleSettings>() ?? new RoleSettings());
+builder.Services.AddScoped<AccountingAccess>();
+builder.Services.AddScoped<WalletWithdrawalFlow>();
+builder.Services.AddScoped<WithdrawalService>();
+builder.Services.AddScoped<ReconciliationService>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("Jobs").Get<JobSettings>() ?? new JobSettings());
+builder.Services.AddScoped(services => new JobService(services.GetRequiredService<StudentEscrowDbContext>(), services.GetRequiredService<IOrderService>(),
+    services.GetRequiredService<RoleSettings>(), services.GetRequiredService<JobSettings>(), services.GetRequiredService<TimeProvider>(),
+    services.GetService<IChainGateway>()));
 var risk = builder.Configuration.GetSection("Risk").Get<RiskSettings>() ?? new RiskSettings();
 risk.ModelDirectory = Path.GetFullPath(risk.ModelDirectory, builder.Environment.ContentRootPath);
 risk.SyntheticDataPath = Path.GetFullPath(risk.SyntheticDataPath, builder.Environment.ContentRootPath);
@@ -271,8 +290,8 @@ if (demoReset is not null)
     if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("The demo reset is allowed only in Development.");
     await using var scope = app.Services.CreateAsyncScope();
     var reset = await StudentEscrow.Infrastructure.Demo.DemoReset.RunAsync(scope.ServiceProvider.GetRequiredService<StudentEscrowDbContext>(), CancellationToken.None);
-    await File.WriteAllTextAsync(demoReset["--demo-reset=".Length..], System.Text.Json.JsonSerializer.Serialize(reset.KycVerifiedWallets));
-    app.Logger.LogInformation("Demo reset done. Backup: {Backup}. Wallets with verified KYC: {Count}.", reset.BackupFile, reset.KycVerifiedWallets.Count);
+    await File.WriteAllTextAsync(demoReset["--demo-reset=".Length..], System.Text.Json.JsonSerializer.Serialize(reset.VerifiedWallets));
+    app.Logger.LogInformation("Demo reset done. Backup: {Backup}. Wallets to verify on the new chain: {Count}.", reset.BackupFile, reset.VerifiedWallets.Count);
     return;
 }
 

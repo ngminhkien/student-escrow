@@ -96,7 +96,7 @@ public sealed class DepositSqlTests
     private static DepositService Service(StudentEscrowDbContext db, TimeProvider? clock = null, bool enabled = true, IChainGateway? chain = null)
     {
         var time = clock ?? TimeProvider.System;
-        return new DepositService(db, new LedgerService(db, time), chain ?? new RecordingChain(), new PaymentSettings { MockEnabled = enabled }, Signer, time, NullLogger<DepositService>.Instance);
+        return new DepositService(db, new LedgerService(db, time), chain ?? new RecordingChain(), new PaymentSettings { MockEnabled = enabled }, new SepaySettings(), Signer, time, NullLogger<DepositService>.Instance);
     }
 
     private static async Task<Guid> NewUser(bool custodial = true, long chainId = 31337)

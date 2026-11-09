@@ -8,7 +8,7 @@ const arbiter = "0x3333333333333333333333333333333333333333";
 const network = { status: "Ready", deploymentId: "trust-test", chainId: "31337", contractAddress: "0x4444444444444444444444444444444444444444", deploymentBlock: 1, deploymentBlockHash: "0x" + "ab".repeat(32), lastIndexedBlock: 2, checkedAt: "2099-01-01T00:00:00Z" };
 const text = "1. Phạm vi\nÁp dụng cho mọi đơn.\n\n2. Chấp nhận điều khoản\nSeller chấp nhận trước khi ký quỹ.";
 const terms = { version: "2026-11-v1", title: "Điều khoản giao dịch", text, hash: sha256(toUtf8Bytes(text)) };
-const draft = { id: "00000000-0000-0000-0000-000000000001", deploymentId: network.deploymentId, buyer, seller, arbiter, amountWei: parseEther("0.01").toString(), description: "Landing page", acceptanceCriteria: "Responsive", deliveryDeadline: 2000000000, reviewWindow: 300, clientReference: "0x" + "11".repeat(32), termsJson: "", termsHash: "", standardTermsVersion: terms.version, createdAt: "2026-01-01T00:00:00Z" };
+const draft = { id: "00000000-0000-0000-0000-000000000001", deploymentId: network.deploymentId, buyer, seller, arbiter, amountWei: parseEther("10").toString(), description: "Landing page", acceptanceCriteria: "Responsive", deliveryDeadline: 2000000000, reviewWindow: 300, clientReference: "0x" + "11".repeat(32), termsJson: "", termsHash: "", standardTermsVersion: terms.version, createdAt: "2026-01-01T00:00:00Z" };
 draft.termsJson = JSON.stringify({ version: 2, standardTermsVersion: terms.version, standardTermsHash: terms.hash, chainId: 31337, contract: network.contractAddress, deploymentId: draft.deploymentId, buyer, seller, arbiter, amountWei: draft.amountWei, description: draft.description, acceptanceCriteria: draft.acceptanceCriteria, deliveryDeadline: draft.deliveryDeadline, reviewWindow: draft.reviewWindow, clientReference: draft.clientReference, feeBps: 100 });
 draft.termsHash = sha256(toUtf8Bytes(draft.termsJson));
 const parties = { buyer: { fullName: "Buyer Test", maskedEmail: "bu***@example.test" }, seller: { fullName: "Seller Test", maskedEmail: "se***@example.test" }, arbiter: { fullName: "Trọng tài A", maskedEmail: "ar***@example.test" } };
@@ -47,7 +47,7 @@ async function fixture(page: Page, options: Options = {}) {
     return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
       : path.endsWith("/wallets/me") ? { linked: true, address: account, chainId: 31337, custodial: true }
       : path.endsWith("/wallets/deposits") ? []
-      : path.endsWith("/wallets/account") ? { custodial: true, address: account, balanceWei: parseEther("1").toString(), balanceVnd: "100000000", lockedWei: "0", lockedVnd: "0", vndPerEth: 100000000, entries: [] }
+      : path.endsWith("/wallets/account") ? { custodial: true, address: account, balanceWei: parseEther("100").toString(), balanceVnd: "1000000", lockedWei: "0", lockedVnd: "0", vndPerEth: 10000, entries: [] }
       : path.endsWith("/kyc/me") ? { status: "VERIFIED", isMock: true, reasonCode: null, maskedStudentNumber: null }
       : path.endsWith("/orders") ? (options.listed ? [view()] : []) : path.endsWith("/events") ? [] : view() });
   });
@@ -63,6 +63,9 @@ test("Buyer finds the Seller by email, picks a listed Arbiter and must tick the 
   await page.getByLabel("Nội dung công việc").fill("Landing page");
   await expect(page.getByLabel("Tiêu chí nghiệm thu")).toHaveValue(/Mã nguồn chạy được/);
   await expect(save).toBeDisabled();
+  // Choosing a document order swaps the acceptance template and is sent with the draft.
+  await page.getByLabel("Sản phẩm bàn giao").selectOption("document");
+  await expect(page.getByLabel("Tiêu chí nghiệm thu")).not.toHaveValue(/Mã nguồn chạy được/);
 
   await page.getByLabel("Email Seller").fill("nobody@example.test");
   await page.getByRole("button", { name: "Tìm Seller", exact: true }).click();
@@ -81,7 +84,7 @@ test("Buyer finds the Seller by email, picks a listed Arbiter and must tick the 
   await page.getByLabel("Tôi đã đọc và đồng ý", { exact: false }).check();
   await save.click();
   await expect.poll(() => posted.drafts.length).toBe(1);
-  expect(posted.drafts[0]).toMatchObject({ sellerEmail: "seller@example.test", arbiter, acceptedTermsVersion: terms.version });
+  expect(posted.drafts[0]).toMatchObject({ sellerEmail: "seller@example.test", arbiter, acceptedTermsVersion: terms.version, productType: "document" });
   expect(posted.drafts[0].seller).toBeUndefined();
 });
 
@@ -107,7 +110,7 @@ test("Seller reads the terms and must tick before accepting", async ({ page }) =
   await page.goto(`/?order=${draft.id}`);
   await expect(page.getByTestId("order-state")).toHaveText("Chờ Seller chấp nhận");
   const panel = page.getByRole("region", { name: "Chấp nhận điều khoản" });
-  await expect(panel).toContainText("1.000.000 ₫");
+  await expect(panel).toContainText("100.000 ₫");
   await expect(panel).toContainText("Trọng tài A");
   await expect(panel).toContainText("1. Phạm vi");
   const accept = page.getByRole("button", { name: "Chấp nhận đơn", exact: true });
@@ -136,7 +139,7 @@ test("Buyer waits for the Seller, then funds; both can read the agreed terms", a
   await fixture(page, { state: "Created" });
   await page.goto(`/?order=${draft.id}`);
   await expect(page.getByRole("status").filter({ hasText: "Đang chờ Seller đọc và chấp nhận" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ký quỹ 1.000.000 ₫" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ký quỹ 100.000 ₫" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Hủy đơn", exact: true })).toBeEnabled();
   await page.getByText("Điều khoản giao dịch của đơn", { exact: true }).click();
   await expect(page.locator(".applied-terms")).toContainText("1. Phạm vi");
@@ -147,7 +150,7 @@ test("Buyer can fund or cancel an accepted order", async ({ page }) => {
   const posted = await fixture(page, { state: "Accepted" });
   await page.goto(`/?order=${draft.id}`);
   await expect(page.getByTestId("order-state")).toHaveText("Seller đã chấp nhận");
-  await expect(page.getByRole("button", { name: "Ký quỹ 1.000.000 ₫" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Ký quỹ 100.000 ₫" })).toBeEnabled();
   await page.getByRole("button", { name: "Hủy đơn", exact: true }).click();
   await expect.poll(() => posted.actions).toEqual([{ action: "cancel" }]);
 });

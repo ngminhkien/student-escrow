@@ -83,10 +83,10 @@ public sealed class CustodialWalletTests
     public void FixedRateConvertsWithoutRounding()
     {
         Assert.Equal(1_000_000_000_000_000_000m, ExchangeRate.VndToWei(ExchangeRate.VndPerEth));
-        Assert.Equal(10_000_000_000m, ExchangeRate.VndToWei(1));
+        Assert.Equal(100_000_000_000_000m, ExchangeRate.VndToWei(1));
         Assert.Equal(ExchangeRate.WeiPerVnd * ExchangeRate.VndPerEth, 1_000_000_000_000_000_000L);
-        Assert.Equal("100000000", ExchangeRate.WeiToVnd(1_000_000_000_000_000_000m));
-        Assert.Equal("0", ExchangeRate.WeiToVnd(9_999_999_999m));
+        Assert.Equal("10000", ExchangeRate.WeiToVnd(1_000_000_000_000_000_000m));
+        Assert.Equal("0", ExchangeRate.WeiToVnd(99_999_999_999_999m));
         Assert.Equal("1000000000000000000", ExchangeRate.Format(1_000_000_000_000_000_000m));
     }
 

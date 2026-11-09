@@ -8,7 +8,7 @@ import { network } from "hardhat";
 const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
 const password = "DemoPassword123!";
-const VND = 10_000_000_000n;
+const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 const zip = Buffer.from("UEsDBBQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAaW5kZXguaHRtbDwhZG9jdHlwZSBodG1sPjxoMT5TdHVkZW50RXNjcm93IGRlbW88L2gxPlBLAQIUABQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsFBgAAAAABAAEAOAAAAFIAAAAAAA==", "base64");
 
 async function request(path: string, token?: string, method = "GET", body?: unknown, expected = 200): Promise<any> {
@@ -69,35 +69,35 @@ try {
   const account = async (actor: { token: string }) => request("/wallets/account", actor.token);
   const balance = async (actor: { token: string }) => BigInt((await account(actor)).balanceWei) / VND;
   const reference = randomUUID();
-  await request("/admin/wallets/credits", admin.token, "POST", { address: ledgerBuyer.address, amountVnd: 3_000_000, reference });
-  assert.equal(await balance(ledgerBuyer), 3_000_000n);
+  await request("/admin/wallets/credits", admin.token, "POST", { address: ledgerBuyer.address, amountVnd: 30_000, reference });
+  assert.equal(await balance(ledgerBuyer), 30_000n);
   // A ledger balance has real ETH behind it, and its history points at the transaction that moved it.
-  assert.ok(await ethers.provider.getBalance(ledgerBuyer.address) >= 3_000_000n * VND);
+  assert.ok(await ethers.provider.getBalance(ledgerBuyer.address) >= 30_000n * VND);
   const credited = (await account(ledgerBuyer)).entries[0];
   assert.equal((await ethers.provider.getTransactionReceipt(credited.transactionHash))?.status, 1);
-  const paidIn = await request("/wallets/deposits", outsider.token, "POST", { amountVnd: 100_000, reference: randomUUID() });
+  const paidIn = await request("/wallets/deposits", outsider.token, "POST", { amountVnd: 1_000, reference: randomUUID() });
   const settled = await request(`/wallets/deposits/${paidIn.id}/mock-payment`, outsider.token, "POST", { outcome: "Succeeded" });
   assert.equal(settled.payoutStatus, "Sent");
-  assert.equal(await balance(outsider), 100_000n);
-  assert.equal(await ethers.provider.getBalance(outsider.address), 100_000n * VND);
+  assert.equal(await balance(outsider), 1_000n);
+  assert.equal(await ethers.provider.getBalance(outsider.address), 1_000n * VND);
   assert.equal((await account(outsider)).entries[0].transactionHash, settled.payoutTransactionHash);
   console.log("PASS ledger deposits are backed by ETH on chain");
   // A self-held wallet has no ledger balance to add to.
   assert.equal((await request("/admin/wallets/credits", admin.token, "POST", { address: walletBuyer.address, amountVnd: 1000, reference: randomUUID() }, 409)).code, "CUSTODIAL_WALLET_REQUIRED");
   // Paying through the gateway sends ETH straight to a self-held wallet, and the ledger stays out of it.
   const walletBefore = await ethers.provider.getBalance(walletBuyer.address);
-  const bought = await request("/wallets/deposits", walletBuyer.token, "POST", { amountVnd: 250_000, reference: randomUUID() });
+  const bought = await request("/wallets/deposits", walletBuyer.token, "POST", { amountVnd: 2_500, reference: randomUUID() });
   assert.equal(bought.payoutAddress.toLowerCase(), walletBuyer.address.toLowerCase());
   const delivered = await request(`/wallets/deposits/${bought.id}/mock-payment`, walletBuyer.token, "POST", { outcome: "Succeeded" });
   assert.equal(delivered.payoutStatus, "Sent");
-  assert.equal(await ethers.provider.getBalance(walletBuyer.address) - walletBefore, 250_000n * VND, "The wallet receives exactly the amount paid");
+  assert.equal(await ethers.provider.getBalance(walletBuyer.address) - walletBefore, 2_500n * VND, "The wallet receives exactly the amount paid");
   const payout = await ethers.provider.getTransactionReceipt(delivered.payoutTransactionHash);
   assert.equal(payout?.status, 1);
   assert.equal(payout?.to?.toLowerCase(), walletBuyer.address.toLowerCase());
   assert.equal((await account(walletBuyer)).entries.length, 0);
   await request(`/wallets/deposits/${bought.id}/mock-payment`, walletBuyer.token, "POST", { outcome: "Succeeded" });
   await request(`/wallets/deposits/${bought.id}/payout`, walletBuyer.token, "POST");
-  assert.equal(await ethers.provider.getBalance(walletBuyer.address) - walletBefore, 250_000n * VND, "A repeat must not pay twice");
+  assert.equal(await ethers.provider.getBalance(walletBuyer.address) - walletBefore, 2_500n * VND, "A repeat must not pay twice");
   console.log("PASS gateway deposit into a MetaMask wallet");
 
   const terms = await request("/orders/terms", ledgerBuyer.token);
@@ -127,7 +127,7 @@ try {
   };
 
   // Ledger Buyer pays a Seller on MetaMask: the Buyer's ledger goes down and the Seller receives real ETH.
-  const first = await newDraft(ledgerBuyer, walletSeller, 1_000_000n);
+  const first = await newDraft(ledgerBuyer, walletSeller, 10_000n);
   await act(first.id, ledgerBuyer.token, "create");
   const created = await waitState(first.id, "Created", ledgerBuyer.token);
   const firstId = BigInt(created.chain.orderId);
@@ -137,19 +137,19 @@ try {
   await waitState(first.id, "Accepted", ledgerBuyer.token);
   await act(first.id, ledgerBuyer.token, "deposit");
   await waitState(first.id, "Funded", ledgerBuyer.token);
-  assert.equal(await balance(ledgerBuyer), 2_000_000n);
+  assert.equal(await balance(ledgerBuyer), 20_000n);
   const product = await upload(first.id, walletSeller.token);
   await (await escrow.connect(walletSeller.signer).markDelivered(firstId, product.sha256)).wait();
   await waitState(first.id, "Delivered", ledgerBuyer.token);
   const sellerBefore = await ethers.provider.getBalance(walletSeller.address);
   await act(first.id, ledgerBuyer.token, "confirm");
   await waitState(first.id, "Completed", ledgerBuyer.token);
-  assert.equal(await ethers.provider.getBalance(walletSeller.address) - sellerBefore, 990_000n * VND, "The Seller receives the amount less the 1% fee");
-  assert.equal(await balance(ledgerBuyer), 2_000_000n);
+  assert.equal(await ethers.provider.getBalance(walletSeller.address) - sellerBefore, 9_900n * VND, "The Seller receives the amount less the 1% fee");
+  assert.equal(await balance(ledgerBuyer), 20_000n);
   console.log("PASS ledger Buyer to MetaMask Seller");
 
   // A Buyer on MetaMask pays a ledger Seller: real ETH leaves the wallet and the Seller's ledger goes up.
-  const second = await newDraft(walletBuyer, ledgerSeller, 500_000n);
+  const second = await newDraft(walletBuyer, ledgerSeller, 5_000n);
   const secondCreated = await (await escrow.connect(walletBuyer.signer).createOrder(ledgerSeller.address, arbiter.address, BigInt(second.amountWei),
     second.clientReference, second.termsHash, second.deliveryDeadline, second.reviewWindow)).wait();
   assert.equal(secondCreated.status, 1);
@@ -166,7 +166,7 @@ try {
   await (await escrow.connect(walletBuyer.signer).confirmReceipt(secondId)).wait();
   await waitState(second.id, "Completed", walletBuyer.token);
   for (let i = 0; i < 40 && await balance(ledgerSeller) === 0n; i++) await new Promise(resolve => setTimeout(resolve, 500));
-  assert.equal(await balance(ledgerSeller), 495_000n, "The ledger Seller is credited the amount less the 1% fee");
+  assert.equal(await balance(ledgerSeller), 4_950n, "The ledger Seller is credited the amount less the 1% fee");
   assert.equal((await account(walletBuyer)).entries.length, 0);
   console.log("PASS MetaMask Buyer to ledger Seller");
   console.log("Mixed wallet smoke checks passed");

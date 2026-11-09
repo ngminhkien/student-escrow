@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { barWidth, categoryLabel, distributionRows, rateText, riskLevelText, scoringText } from "../src/domain/analytics";
 import { parseEther, sha256, toUtf8Bytes } from "ethers";
-import { formatVnd, VND_PER_ETH, vndToWei, WEI_PER_VND } from "../src/domain/money";
+import { formatVnd, parseWalletWithdrawalVnd, sellableVnd, VND_PER_ETH, vndToWei, WEI_PER_VND } from "../src/domain/money";
 import { actions, amountWei, settlement, shareBps, validateTerms } from "../src/rules";
 import type { NetworkStatus, OrderView } from "../src/types";
 
@@ -120,16 +120,16 @@ test("Seller must accept before funding; either party can cancel only before fun
 });
 
 test("Fixed VND rate is exact, never rounds and matches the backend constants", () => {
-  assert.equal(vndToWei("1000000"), parseEther("0.01").toString());
-  assert.equal(vndToWei("100.000.000"), parseEther("1").toString());
-  assert.equal(vndToWei("1"), "10000000000");
+  assert.equal(vndToWei("100"), parseEther("0.01").toString());
+  assert.equal(vndToWei("10.000"), parseEther("1").toString());
+  assert.equal(vndToWei("1"), "100000000000000");
   for (const bad of ["0", "-5", "1.5e3", "abc", "", "01"]) assert.throws(() => vndToWei(bad));
-  assert.throws(() => vndToWei("1" + "0".repeat(28)));
-  assert.equal(formatVnd(parseEther("0.01")), "1.000.000 ₫");
-  assert.equal(formatVnd(parseEther("0.0099")), "990.000 ₫");
+  assert.throws(() => vndToWei("1" + "0".repeat(24)));
+  assert.equal(formatVnd(parseEther("100")), "1.000.000 ₫");
+  assert.equal(formatVnd(parseEther("99")), "990.000 ₫");
   assert.equal(formatVnd(0n), "0 ₫");
   assert.equal(formatVnd(1000n), "< 1 ₫");
-  assert.equal(formatVnd(-parseEther("0.01")), "-1.000.000 ₫");
+  assert.equal(formatVnd(-parseEther("100")), "-1.000.000 ₫");
   assert.equal(VND_PER_ETH * WEI_PER_VND, parseEther("1"));
   const backend = readFileSync(resolve(process.cwd(), "../backend/StudentEscrow.Application/Wallets/ExchangeRate.cs"), "utf8");
   const constant = (name: string) => BigInt(new RegExp(`${name} = ([0-9_]+);`).exec(backend)![1].replace(/_/g, ""));
@@ -152,4 +152,14 @@ test("Risk source is always named, so a fallback never passes as the model", () 
   expect(scoringText({ scoringSource: "ml", modelVersion: "logistic-v1", dataSource: "synthetic" })).toContain("giả lập");
   expect(scoringText({ scoringSource: "rule-based", modelVersion: null, dataSource: "rules" })).toContain("không phải mô hình");
   expect(riskLevelText.UNAVAILABLE).toBe("Chưa đánh giá được");
+});
+
+test("a MetaMask wallet sells in steps of 100 VND and keeps a gas reserve", () => {
+  assert.equal(parseWalletWithdrawalVnd("50.000"), 50_000);
+  assert.throws(() => parseWalletWithdrawalVnd("50.050"), /bội số 100/);
+  assert.throws(() => parseWalletWithdrawalVnd("9.900"), /10\.000/);
+  assert.equal(sellableVnd(5n * 10n ** 18n), 49_900);
+  assert.equal(sellableVnd(10n ** 16n + 99n * WEI_PER_VND), 0);
+  assert.equal(sellableVnd(10n ** 16n + 250n * WEI_PER_VND), 200);
+  assert.equal(sellableVnd(10n ** 15n), 0);
 });

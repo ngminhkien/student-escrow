@@ -10,14 +10,18 @@ import type { useWalletAccount } from "./useWalletAccount";
 import { formatEthAmount, formatVnd } from "../domain/money";
 import { Copyable } from "../shared/ui/CopyButton";
 
-export type WorkspaceTab = "orders" | "account" | "admin" | "chain" | "analytics";
-const titles = { orders: "Đơn hàng", account: "Tài khoản & ví", admin: "Quản trị", chain: "Blockchain", analytics: "Thống kê" };
+export type WorkspaceTab = "market" | "jobs" | "orders" | "wallet" | "account" | "admin" | "chain" | "analytics" | "accounting";
+const titles = { market: "Sàn", jobs: "Công việc", orders: "Đơn hàng", wallet: "Ví", account: "Tài khoản", admin: "Quản trị", chain: "Blockchain", analytics: "Thống kê", accounting: "Kế toán" };
 const descriptions = {
+  market: "Yêu cầu đang mở. Gửi đề xuất hoặc đăng yêu cầu của bạn.",
+  jobs: "Yêu cầu bạn đã đăng và đề xuất bạn đã gửi.",
+  wallet: "Số dư, nạp, rút và lịch sử của ví.",
   orders: "Mọi thỏa thuận, một nơi quản lý.",
-  account: "Quản lý danh tính và ví giao dịch của bạn.",
+  account: "Hồ sơ, xác minh và ví liên kết của bạn.",
   admin: "Kiểm soát quyền truy cập. Giữ giao dịch minh bạch.",
   chain: "Mỗi giao dịch trên chain có một biên lai để tra cứu và chia sẻ.",
-  analytics: "Số liệu giao dịch, tách riêng dữ liệu trên chain và dữ liệu giả lập."
+  analytics: "Số liệu giao dịch, tách riêng dữ liệu trên chain và dữ liệu giả lập.",
+  accounting: "Rút tiền, đối soát chuyển khoản và tiền nền tảng đang giữ."
 };
 // The Admin only sees orders it arbitrates.
 const titleOf = (item: WorkspaceTab, admin: boolean) => admin && item === "orders" ? "Phân xử" : titles[item];
@@ -26,14 +30,14 @@ type Props = {
   setTab: (tab: WorkspaceTab) => void; wallet: ReturnType<typeof useWallet>; network: NetworkStatus;
   busy: boolean; checking: boolean; matched: boolean; expectedAddress: string | null;
   synchronize: () => Promise<void>; funds: ReturnType<typeof useWalletFunds>;
-  custodial?: boolean; ledger?: ReturnType<typeof useWalletAccount>;
+  custodial?: boolean; ledger?: ReturnType<typeof useWalletAccount>; accountant?: boolean;
 };
 function Brand() {
   return <div className="brand"><span className="brand-mark" aria-hidden="true"><Icon name="shield" size={22} /></span><div><strong>StudentEscrow<span className="brand-period">.</span></strong><span>Ký quỹ dịch vụ sinh viên</span></div></div>;
 }
-export default function AppShell({ children, session, logout, tab, setTab, wallet, network, busy, checking, matched, expectedAddress, synchronize, funds, custodial, ledger }: Props) {
+export default function AppShell({ children, session, logout, tab, setTab, wallet, network, busy, checking, matched, expectedAddress, synchronize, funds, custodial, ledger, accountant }: Props) {
   const admin = isAdminAccount(session);
-  const tabs: WorkspaceTab[] = admin ? ["admin", "orders", "analytics", "chain", "account"] : ["orders", "chain", "account"];
+  const tabs: WorkspaceTab[] = admin ? ["admin", "orders", "accounting", "analytics", "chain", "account"] : accountant ? ["accounting", "chain", "account"] : ["market", "jobs", "orders", "wallet", "chain", "account"];
   if (!session) return <div className="login-shell">
     <a className="skip-link" href="#workspace-main">Đến nội dung chính</a>
     <header className="login-header"><Brand /><span className="environment-pill"><span className="connection-dot" />ETH thử nghiệm</span></header>
@@ -44,10 +48,10 @@ export default function AppShell({ children, session, logout, tab, setTab, walle
     <a className="skip-link" href="#workspace-main">Đến nội dung chính</a>
     <aside className="sidebar">
       <Brand />
-      <div className="navigation-block"><p className="nav-caption">{admin ? "ĐIỀU HÀNH" : "KHÔNG GIAN LÀM VIỆC"}</p>
+      <div className="navigation-block"><p className="nav-caption">{admin || accountant ? "ĐIỀU HÀNH" : "KHÔNG GIAN LÀM VIỆC"}</p>
         <nav className="sidebar-nav" aria-label="Chức năng">{tabs.map(item => <button key={item}
           aria-current={tab === item ? "page" : undefined} className={tab === item ? "active" : "secondary"} onClick={() => setTab(item)}>
-          <Icon name={item === "orders" ? "orders" : item === "account" ? "wallet" : item === "chain" ? "blocks" : item === "analytics" ? "activity" : "shield"} />
+          <Icon name={item === "market" ? "market" : item === "jobs" ? "briefcase" : item === "orders" ? "orders" : item === "wallet" ? "wallet" : item === "account" ? "check" : item === "chain" ? "blocks" : item === "analytics" ? "activity" : item === "accounting" ? "bank" : "shield"} />
           <span>{titleOf(item, admin)}</span>{tab === item && <span className="nav-indicator" aria-hidden="true" />}
         </button>)}</nav>
       </div>
@@ -61,7 +65,7 @@ export default function AppShell({ children, session, logout, tab, setTab, walle
       <header className="workspace-header">
         <div className="header-context"><span>Không gian làm việc</span><span aria-hidden="true">/</span><strong>{titleOf(tab, admin)}</strong></div>
         <div className="header-actions"><span className="user-avatar" aria-hidden="true">{session.user.fullName.slice(0, 1).toUpperCase()}</span>
-          <div className="user-summary"><strong>{session.user.fullName}</strong><span>{admin ? "Quản trị viên" : "Thành viên"}</span></div>
+          <div className="user-summary"><strong>{session.user.fullName}</strong><span>{admin ? "Quản trị viên" : accountant ? "Kế toán" : "Thành viên"}</span></div>
           <button className="secondary logout-button" onClick={logout}><Icon name="logout" size={17} /><span>Đăng xuất</span></button>
         </div>
       </header>
@@ -69,7 +73,7 @@ export default function AppShell({ children, session, logout, tab, setTab, walle
         <span className="workspace-tag"><Icon name={admin ? "shield" : "check"} size={16} />{admin ? "Quản trị hệ thống" : "Ký quỹ trên blockchain"}</span>
       </div>}
       {tab === "orders" && <h1 className="sr-only">{titleOf(tab, admin)}</h1>}
-      {tab === "chain" || tab === "analytics" ? null : custodial ? <section className="connection readiness-strip wallet-summary wallet-custodial" aria-label="Số dư tài khoản">
+      {tab === "chain" || tab === "analytics" || tab === "accounting" || tab === "market" || tab === "jobs" ? null : custodial ? <section className="connection readiness-strip wallet-summary wallet-custodial" aria-label="Số dư tài khoản">
         <div className="wallet-identity"><span className="wallet-symbol"><Icon name="wallet" size={23} /></span><div>
           <span className="wallet-caption">SỐ DƯ KHẢ DỤNG</span>
           <strong data-testid="header-balance">{ledger?.value ? formatVnd(ledger.value.balanceWei) : "Đang tải…"}</strong>
@@ -94,7 +98,7 @@ export default function AppShell({ children, session, logout, tab, setTab, walle
         </details>
       </section>}
       <main id="workspace-main" className="workspace-main" tabIndex={-1}>{children}</main>
-      <footer className="workspace-footer"><span>StudentEscrow · ETH thử nghiệm</span><span><Icon name="shield" size={14} />{custodial ? "Tỷ giá cố định 1 ETH = 100.000.000 ₫." : "Xác nhận trong MetaMask. Theo dõi ngay trên sàn."}</span></footer>
+      <footer className="workspace-footer"><span>StudentEscrow · ETH thử nghiệm</span><span><Icon name="shield" size={14} />{custodial ? "Tỷ giá cố định 1 ETH = 10.000 ₫." : "Xác nhận trong MetaMask. Theo dõi ngay trên sàn."}</span></footer>
     </div>
   </div>;
 }

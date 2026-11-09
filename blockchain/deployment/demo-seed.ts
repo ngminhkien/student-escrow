@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { network } from "hardhat";
 
-// Second half of scripts/demo-run.ps1, on a chain deployed moments ago: balances come only from deposits, and verified KYC becomes an on-chain attestation.
+// Second half of scripts/demo-run.ps1, on a chain deployed moments ago: balances come only from deposits, and wallets verified before the reset are verified again.
 const walletsFile = process.env.ESCROW_KYC_WALLETS;
 assert.ok(walletsFile, "ESCROW_KYC_WALLETS must name the file written by the demo reset");
 const wallets: string[] = JSON.parse(await readFile(walletsFile, "utf8"));
@@ -21,7 +21,7 @@ try {
     assert.equal(receipt.status, 1);
     console.log(`Verified ${wallet}, tx ${receipt.hash}`);
   }
-  console.log(`${wallets.length} wallet(s) with verified KYC attested on chain.`);
+  console.log(`${wallets.length} wallet(s) verified on chain.`);
   const approval = await (await escrow.setArbiterApproved(admin.address, true)).wait();
   assert.equal(approval.status, 1);
   console.log(`Admin ${admin.address} is the default Arbiter, tx ${approval.hash}`);

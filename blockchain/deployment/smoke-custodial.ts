@@ -12,7 +12,7 @@ assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke on
 const password = "DemoPassword123!";
 const adminEmail = process.env.ESCROW_ADMIN_EMAIL ?? "custody.admin@example.test";
 const adminPassword = process.env.ESCROW_ADMIN_PASSWORD ?? password;
-const VND = 10_000_000_000n;
+const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 const zip = Buffer.from("UEsDBBQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAaW5kZXguaHRtbDwhZG9jdHlwZSBodG1sPjxoMT5TdHVkZW50RXNjcm93IGRlbW88L2gxPlBLAQIUABQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsFBgAAAAABAAEAOAAAAFIAAAAAAA==", "base64");
 
 async function request(path: string, token?: string, method = "GET", body?: unknown, expected = 200): Promise<any> {
@@ -79,16 +79,16 @@ try {
   for (const actor of [buyer, seller]) await request("/admin/wallets/verification", admin, "POST", { address: actor.address, verified: true });
   // Deposit through the simulated gateway. This money then funds escrow like any other balance.
   const depositReference = randomUUID();
-  const deposit = await request("/wallets/deposits", buyer.token, "POST", { amountVnd: 200_000, reference: depositReference });
+  const deposit = await request("/wallets/deposits", buyer.token, "POST", { amountVnd: 2_000, reference: depositReference });
   assert.equal(deposit.status, "Pending");
-  assert.equal((await request("/wallets/deposits", buyer.token, "POST", { amountVnd: 200_000, reference: depositReference })).id, deposit.id, "A repeated reference must not open a second request");
+  assert.equal((await request("/wallets/deposits", buyer.token, "POST", { amountVnd: 2_000, reference: depositReference })).id, deposit.id, "A repeated reference must not open a second request");
   assert.equal((await balance(buyer)).balance, 0n, "An unpaid request must not add money");
-  await request("/wallets/deposits", buyer.token, "POST", { amountVnd: 9_999, reference: randomUUID() }, 400);
+  await request("/wallets/deposits", buyer.token, "POST", { amountVnd: 999, reference: randomUUID() }, 400);
   await request(`/wallets/deposits/${deposit.id}`, outsider.token, "GET", undefined, 404);
   await request(`/wallets/deposits/${deposit.id}/mock-payment`, outsider.token, "POST", { outcome: "Succeeded" }, 404);
   await request(`/wallets/deposits/${deposit.id}/cancel`, outsider.token, "POST", undefined, 404);
   const timestamp = Math.floor(Date.now() / 1000);
-  const hook = { depositId: deposit.id, amountVnd: 200_000, status: "Succeeded", gatewayTransactionId: `SMOKE-${run}`, timestamp };
+  const hook = { depositId: deposit.id, amountVnd: 2_000, status: "Succeeded", gatewayTransactionId: `SMOKE-${run}`, timestamp };
   const sign = (body: typeof hook, secret: Buffer) => createHmac("sha256", secret)
     .update([body.depositId.replaceAll("-", ""), body.amountVnd, body.status, body.gatewayTransactionId, body.timestamp].join("|")).digest("hex");
   assert.equal((await request("/payments/webhook", undefined, "POST", { ...hook, signature: "0".repeat(64) }, 401)).code, "INVALID_PAYMENT_SIGNATURE");
@@ -97,8 +97,8 @@ try {
   if (secret) {
     const key = Buffer.from(secret, "base64");
     // Signed, but altered after signing, then for an amount the request never asked for.
-    await request("/payments/webhook", undefined, "POST", { ...hook, amountVnd: 50_000_000, signature: sign(hook, key) }, 401);
-    const wrongAmount = { ...hook, amountVnd: 50_000_000 };
+    await request("/payments/webhook", undefined, "POST", { ...hook, amountVnd: 500_000, signature: sign(hook, key) }, 401);
+    const wrongAmount = { ...hook, amountVnd: 500_000 };
     assert.equal((await request("/payments/webhook", undefined, "POST", { ...wrongAmount, signature: sign(wrongAmount, key) }, 409)).code, "DEPOSIT_AMOUNT_MISMATCH");
     const signed = { ...hook, signature: sign(hook, key) };
     assert.equal((await request("/payments/webhook", undefined, "POST", signed)).status, "Succeeded");
@@ -107,17 +107,17 @@ try {
     assert.equal((await request(`/wallets/deposits/${deposit.id}/mock-payment`, buyer.token, "POST", { outcome: "Succeeded" })).status, "Succeeded");
     assert.equal((await request(`/wallets/deposits/${deposit.id}/mock-payment`, buyer.token, "POST", { outcome: "Succeeded" })).status, "Succeeded");
   }
-  assert.equal((await balance(buyer)).balance, 200_000n, "A repeated webhook must pay once");
+  assert.equal((await balance(buyer)).balance, 2_000n, "A repeated webhook must pay once");
   assert.equal((await request(`/wallets/deposits/${deposit.id}/mock-payment`, buyer.token, "POST", { outcome: "Failed" }, 409)).code, "DEPOSIT_ALREADY_FINAL");
   assert.ok((await request("/wallets/account", buyer.token)).entries.some((entry: any) => entry.type === "GatewayDeposit"));
 
   const reference = randomUUID();
-  const credit = { address: buyer.address, amountVnd: 4_800_000, reference, note: "Smoke credit" };
+  const credit = { address: buyer.address, amountVnd: 48_000, reference, note: "Smoke credit" };
   await request("/admin/wallets/credits", admin, "POST", credit);
   await request("/admin/wallets/credits", admin, "POST", credit);
-  assert.equal((await balance(buyer)).balance, 5_000_000n, "A repeated credit reference must not pay twice");
+  assert.equal((await balance(buyer)).balance, 50_000n, "A repeated credit reference must not pay twice");
   const accounts = await request("/admin/accounts", admin);
-  assert.ok(accounts.accounts.some((row: any) => row.address.toLowerCase() === buyer.address.toLowerCase() && row.balanceVnd === "5000000" && row.verifiedOnChain));
+  assert.ok(accounts.accounts.some((row: any) => row.address.toLowerCase() === buyer.address.toLowerCase() && row.balanceVnd === "50000" && row.verifiedOnChain));
 
   // Partner lookup is by exact email, and never exposes the partner's full address.
   const found = await request("/orders/party-lookup", buyer.token, "POST", { email: seller.email.toUpperCase() });
@@ -133,7 +133,7 @@ try {
   const chainDeadline = async () => Math.max((await ethers.provider.getBlock("latest"))!.timestamp, Math.floor(Date.now() / 1000)) + 3600;
   const body = async (amountVnd: bigint, changes: Record<string, unknown> = {}) => ({ sellerEmail: seller.email, arbiter: arbiter.address, acceptedTermsVersion: terms.version,
     description: `Order ${randomUUID()}`, acceptanceCriteria: "Works", amountWei: (amountVnd * VND).toString(), deliveryDeadline: await chainDeadline(), reviewWindow: 300, ...changes });
-  assert.equal((await request("/orders", buyer.token, "POST", await body(1000n), 400)).code, "ARBITER_NOT_APPROVED");
+  assert.equal((await request("/orders", buyer.token, "POST", await body(10n), 400)).code, "ARBITER_NOT_APPROVED");
   assert.equal((await request("/admin/arbiters", outsider.token, "POST", { address: outsider.address, approved: true }, 409)).code, "CHAIN_REVERTED_AccessControlUnauthorizedAccount");
   await request("/admin/arbiters", admin, "POST", { address: `0x${"9".repeat(40)}`, approved: true }, 404);
   const listed = async (expected: boolean) => {
@@ -147,8 +147,8 @@ try {
   await request("/admin/arbiters", admin, "POST", { address: arbiter.address, approved: true });
   assert.equal((await listed(true)).find((row: any) => row.address.toLowerCase() === arbiter.address.toLowerCase()).fullName, "Custody arbiter");
   assert.ok((await request("/admin/accounts", admin)).accounts.some((row: any) => row.address.toLowerCase() === arbiter.address.toLowerCase() && row.approvedArbiter));
-  assert.equal((await request("/orders", buyer.token, "POST", await body(1000n, { arbiter: outsider.address }), 400)).code, "ARBITER_NOT_APPROVED");
-  assert.equal((await request("/orders", buyer.token, "POST", await body(1000n, { acceptedTermsVersion: "2000-01-v0" }), 400)).code, "TERMS_NOT_ACCEPTED");
+  assert.equal((await request("/orders", buyer.token, "POST", await body(10n, { arbiter: outsider.address }), 400)).code, "ARBITER_NOT_APPROVED");
+  assert.equal((await request("/orders", buyer.token, "POST", await body(10n, { acceptedTermsVersion: "2000-01-v0" }), 400)).code, "TERMS_NOT_ACCEPTED");
 
   async function draft(amountVnd: bigint) {
     const view = await request("/orders", buyer.token, "POST", await body(amountVnd), 201);
@@ -187,7 +187,7 @@ try {
   }
 
   // Seller acceptance: nothing can be locked before it, and only the Seller can give it, with explicit consent.
-  const pending = await draft(1_000_000n);
+  const pending = await draft(10_000n);
   await act(pending, buyer.token, "create");
   await waitState(pending, "Created");
   assert.equal((await act(pending, buyer.token, "deposit", 409)).code, "SELLER_NOT_ACCEPTED");
@@ -204,40 +204,40 @@ try {
   assert.equal(declined.parties.arbiter.fullName, "Custody arbiter");
   await act(pending, seller.token, "accept", 409);
   await act(pending, buyer.token, "deposit", 409);
-  assert.equal((await balance(buyer)).balance, 5_000_000n);
-  const walkaway = await accepted(1_000_000n);
+  assert.equal((await balance(buyer)).balance, 50_000n);
+  const walkaway = await accepted(10_000n);
   await act(walkaway, buyer.token, "cancel");
   await waitState(walkaway, "Cancelled");
   console.log("PASS email lookup, Arbiter list, consent, Seller acceptance and cancellation");
 
   // A removed Arbiter blocks funding, and can rule again only if re-approved.
-  const orphan = await accepted(1_000_000n);
+  const orphan = await accepted(10_000n);
   await request("/admin/arbiters", admin, "POST", { address: arbiter.address, approved: false });
   await listed(false);
   const blocked = await act(orphan, buyer.token, "deposit", 409);
   assert.equal(blocked.code, "CHAIN_REVERTED_ArbiterNotApproved");
-  assert.equal((await balance(buyer)).balance, 5_000_000n, "A rejected deposit must release its hold");
+  assert.equal((await balance(buyer)).balance, 50_000n, "A rejected deposit must release its hold");
   await request("/admin/arbiters", admin, "POST", { address: arbiter.address, approved: true });
   await listed(true);
   await act(orphan, buyer.token, "cancel");
   await waitState(orphan, "Cancelled");
 
   // Insufficient balance: rejected before anything reaches the chain, and no funds move.
-  const tooBig = await accepted(6_000_000n);
+  const tooBig = await accepted(60_000n);
   const nonceBefore = await ethers.provider.getTransactionCount(buyer.address);
   const rejected = await act(tooBig, buyer.token, "deposit", 409);
   assert.equal(rejected.code, "INSUFFICIENT_BALANCE");
-  assert.match(rejected.message, /5\.000\.000 VND/);
+  assert.match(rejected.message, /50\.000 VND/);
   assert.equal(await ethers.provider.getTransactionCount(buyer.address), nonceBefore);
-  assert.equal((await balance(buyer)).balance, 5_000_000n);
+  assert.equal((await balance(buyer)).balance, 50_000n);
 
   // Happy path: hold, delivery, confirmation, payout minus the 1% fee.
-  const happy = await funded(1_000_000n);
+  const happy = await funded(10_000n);
   let state = await balance(buyer);
-  assert.deepEqual([state.balance, state.locked], [4_000_000n, 1_000_000n]);
-  assert.equal(await escrowBalance(), parseEther("0.01"));
+  assert.deepEqual([state.balance, state.locked], [40_000n, 10_000n]);
+  assert.equal(await escrowBalance(), parseEther("1"));
   await act(happy, buyer.token, "deposit", 409);
-  assert.equal((await balance(buyer)).balance, 4_000_000n, "A second deposit must not debit again");
+  assert.equal((await balance(buyer)).balance, 40_000n, "A second deposit must not debit again");
   await act(happy, outsider.token, "confirm", 404);
   const product = await upload(happy, seller.token);
   assert.equal(product.sha256, sha256(zip));
@@ -254,14 +254,14 @@ try {
   await waitState(happy, "Completed");
   await new Promise(resolve => setTimeout(resolve, 500));
   state = await balance(seller);
-  assert.equal(state.balance, 990_000n, "Seller receives the amount minus 1%");
+  assert.equal(state.balance, 9_900n, "Seller receives the amount minus 1%");
   assert.equal(state.entries[0].type, "EscrowPayout");
   assert.match(state.entries[0].transactionHash, /^0x[0-9a-f]{64}$/);
   state = await balance(buyer);
-  assert.deepEqual([state.balance, state.locked], [4_000_000n, 0n]);
+  assert.deepEqual([state.balance, state.locked], [40_000n, 0n]);
 
   // Dispute: the Arbiter's split reaches both ledgers.
-  const disputed = await funded(1_000_000n);
+  const disputed = await funded(10_000n);
   await act(disputed, seller.token, "dispute");
   await waitState(disputed, "Disputed");
   await act(disputed, buyer.token, "resolve", 409, 7000);
@@ -269,17 +269,17 @@ try {
   await act(disputed, arbiter.token, "resolve", 200, 7000);
   await waitState(disputed, "Resolved");
   await new Promise(resolve => setTimeout(resolve, 500));
-  assert.equal((await balance(buyer)).balance, 3_300_000n);
-  assert.equal((await balance(seller)).balance, 990_000n + 693_000n);
+  assert.equal((await balance(buyer)).balance, 33_000n);
+  assert.equal((await balance(seller)).balance, 9_900n + 6_930n);
 
   // Dispute timeout: unavailable early; after 30 days either party can force the even split.
-  const absent = await funded(1_000_000n);
+  const absent = await funded(10_000n);
   await act(absent, buyer.token, "dispute");
   await waitState(absent, "Disputed");
   const early = await act(absent, seller.token, "timeout", 409);
   assert.equal(early.code, "CHAIN_REVERTED_DeadlineNotPassed");
-  const refundable = await funded(1_000_000n);
-  assert.equal((await balance(buyer)).balance, 1_300_000n);
+  const refundable = await funded(10_000n);
+  assert.equal((await balance(buyer)).balance, 13_000n);
   await provider.request({ method: "evm_increaseTime", params: [30 * 24 * 3600 + 5] });
   await provider.request({ method: "evm_mine", params: [] });
   await act(absent, seller.token, "timeout");
@@ -287,22 +287,22 @@ try {
   await act(refundable, buyer.token, "refund");
   await waitState(refundable, "Refunded");
   await new Promise(resolve => setTimeout(resolve, 500));
-  // 1.3M + 500k (half of the disputed order) + 1M (expired order).
-  assert.equal((await balance(buyer)).balance, 2_800_000n);
-  assert.equal((await balance(seller)).balance, 990_000n + 693_000n + 495_000n);
+  // 13k + 5k (half of the disputed order) + 10k (expired order).
+  assert.equal((await balance(buyer)).balance, 28_000n);
+  assert.equal((await balance(seller)).balance, 9_900n + 6_930n + 4_950n);
   assert.equal(await escrowBalance(), 0n, "Everything settled, so the contract holds nothing");
 
   // Replacing the chain: an unsettled hold returns to the buyer, a settled order does not pay again.
-  const stranded = await accepted(1_000_000n);
+  const stranded = await accepted(10_000n);
   await act(stranded, buyer.token, "deposit");
   await waitState(stranded, "Funded");
-  assert.equal((await balance(buyer)).balance, 1_800_000n);
+  assert.equal((await balance(buyer)).balance, 18_000n);
   execFileSync("npm", ["run", "-s", "deploy:local"], { cwd: new URL("..", import.meta.url), stdio: "ignore", shell: true });
   const next = JSON.parse(await readFile(new URL("local/latest.json", import.meta.url), "utf8"));
   assert.notEqual(next.deploymentId, manifest.deploymentId);
-  for (let i = 0; i < 40 && (await balance(buyer)).balance !== 2_800_000n; i++) await new Promise(resolve => setTimeout(resolve, 500));
-  assert.equal((await balance(buyer)).balance, 2_800_000n, "The hold on the replaced deployment must return");
-  assert.equal((await balance(seller)).balance, 990_000n + 693_000n + 495_000n);
+  for (let i = 0; i < 40 && (await balance(buyer)).balance !== 28_000n; i++) await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal((await balance(buyer)).balance, 28_000n, "The hold on the replaced deployment must return");
+  assert.equal((await balance(seller)).balance, 9_900n + 6_930n + 4_950n);
   const archived = await act(stranded, buyer.token, "refund", 409);
   assert.equal(archived.code, "CHAIN_NOT_READY");
 

@@ -35,7 +35,7 @@ for (const width of [375, 1440]) test(`mocked workspace navigation and local pag
   await mkdir("test-results/screenshots", { recursive: true });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: `test-results/screenshots/orders-${width}.png`, fullPage: false });
-  await page.getByRole("button", { name: "Tài khoản & ví", exact: true }).click();
+  await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
   await expect(page.getByLabel("Họ tên demo")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nộp KYC demo", exact: true })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();

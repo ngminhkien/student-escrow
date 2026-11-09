@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Text;
 
 namespace StudentEscrow.Application.Orders;
@@ -50,6 +51,25 @@ public static class EvidenceFormat
             offset += length;
         }
         return false;
+    }
+
+    // A Word or PowerPoint file is a ZIP package. Macro-enabled packages (.docm, .pptm renamed) carry vbaProject.bin and are refused.
+    public static bool IsOpenXml(byte[] bytes, string mainPart)
+    {
+        try
+        {
+            using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+            var names = zip.Entries.Select(entry => entry.FullName.Replace('\\', '/')).ToList();
+            if (names.Count is 0 or > 10000 || !names.Contains("[Content_Types].xml") || !names.Contains(mainPart)) return false;
+            if (names.Any(name => name.Split('/').Contains("..") || name.StartsWith('/') || name.Contains(':')
+                || name.EndsWith("vbaProject.bin", StringComparison.OrdinalIgnoreCase))) return false;
+            var manifest = zip.GetEntry("[Content_Types].xml")!;
+            if (manifest.Length > 1_000_000) return false;
+            using var reader = new StreamReader(manifest.Open());
+            var types = reader.ReadToEnd();
+            return !types.Contains("macroEnabled", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException) { return false; }
     }
 
     public static bool IsPdf(byte[] bytes)

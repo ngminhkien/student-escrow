@@ -10,7 +10,7 @@ const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
 const password = "DemoPassword123!";
 const adminEmail = process.env.ESCROW_ADMIN_EMAIL ?? "custody.admin@example.test";
-const VND = 10_000_000_000n;
+const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF");
 
 async function raw(path: string, token?: string, method = "GET", body?: unknown) {
@@ -43,7 +43,7 @@ try {
   }
   const [buyer, seller, arbiter, outsider] = [await register("buyer"), await register("seller"), await register("arbiter"), await register("outsider")];
   for (const actor of [buyer, seller]) await request("/admin/wallets/verification", admin, "POST", { address: actor.address, verified: true });
-  await request("/admin/wallets/credits", admin, "POST", { address: buyer.address, amountVnd: 90_000_000, reference: randomUUID(), note: "Chat smoke" });
+  await request("/admin/wallets/credits", admin, "POST", { address: buyer.address, amountVnd: 900_000, reference: randomUUID(), note: "Chat smoke" });
   await request("/admin/arbiters", admin, "POST", { address: arbiter.address, approved: true });
   for (let i = 0; ; i++) {
     if ((await request("/orders/arbiters", buyer.token)).some((row: any) => row.address.toLowerCase() === arbiter.address.toLowerCase())) break;
@@ -64,7 +64,7 @@ try {
   async function draft(description: string) {
     const deadline = Math.max((await ethers.provider.getBlock("latest"))!.timestamp, Math.floor(Date.now() / 1000)) + 3600;
     const view = await request("/orders", buyer.token, "POST", { sellerEmail: seller.email, arbiter: arbiter.address, acceptedTermsVersion: terms.version,
-      description, acceptanceCriteria: "Chạy được", amountWei: (1_000_000n * VND).toString(), deliveryDeadline: deadline, reviewWindow: 300 }, 201);
+      description, acceptanceCriteria: "Chạy được", amountWei: (10_000n * VND).toString(), deliveryDeadline: deadline, reviewWindow: 300 }, 201);
     return view.draft.id as string;
   }
   const say = (id: string, token: string, text: string) => request(`/orders/${id}/chat`, token, "POST", { text });

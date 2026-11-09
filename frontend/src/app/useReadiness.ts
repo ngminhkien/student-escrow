@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { health } from "../services/health";
 import { pendingTimestamp } from "../infrastructure/wallet/useWallet";
+import { pollWhileVisible } from "../shared/pollWhileVisible";
 import type { NetworkStatus } from "../domain/types";
 
-const POLL_MS = 1000;
-const CLOCK_EVERY_POLLS = 5;
+const POLL_MS = 2000;
+const CLOCK_EVERY_POLLS = 3;
 
 // The worker's checkpoint moving means SQL now knows about a new block, which is the moment every open screen should reload.
 export function useReadiness(revision: number) {
@@ -16,7 +17,6 @@ export function useReadiness(revision: number) {
   useEffect(() => {
     let stopped = false;
     let polls = 0;
-    let timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
     async function refresh() {
       try {
@@ -37,11 +37,10 @@ export function useReadiness(revision: number) {
           catch { if (!stopped) setChainTime(0); }
         }
         polls++;
-      } catch { if (stopped) return; }
-      if (!stopped) timer = setTimeout(() => void refresh(), POLL_MS);
+      } catch { /* The next poll retries; a stopped hook has nothing to update. */ }
     }
-    void refresh();
-    return () => { stopped = true; controller.abort(); clearTimeout(timer); };
+    const stop = pollWhileVisible(refresh, POLL_MS);
+    return () => { stopped = true; controller.abort(); stop(); };
   }, [revision]);
   return { network, chainTime, tick };
 }

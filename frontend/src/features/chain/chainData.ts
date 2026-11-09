@@ -4,6 +4,7 @@ import abi from "../../../../blockchain/deployment/Escrow.abi.json";
 import { sameAddress } from "../../domain/rules";
 import { rpc } from "../../infrastructure/wallet/useWallet";
 import { errorMessage } from "../../infrastructure/wallet/transactions";
+import { pollWhileVisible } from "../../shared/pollWhileVisible";
 
 export type RawLog = { address: string; topics: string[]; data: string };
 export type RawTransaction = { hash: string; from: string; to: string | null; value: string; input: string; blockNumber: string | null };
@@ -112,7 +113,6 @@ export function useChainHead() {
   const [state, setState] = useState<{ head: number | null; error: string }>({ head: null, error: "" });
   useEffect(() => {
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
     async function tick() {
       try {
         const head = hexNumber(await rpc.send("eth_blockNumber", []));
@@ -120,10 +120,9 @@ export function useChainHead() {
       } catch (failure) {
         if (active) setState(previous => ({ head: previous.head, error: errorMessage(failure) }));
       }
-      if (active) timer = setTimeout(() => void tick(), HEAD_POLL_MS);
     }
-    void tick();
-    return () => { active = false; clearTimeout(timer); };
+    const stop = pollWhileVisible(tick, HEAD_POLL_MS);
+    return () => { active = false; stop(); };
   }, []);
   return state;
 }

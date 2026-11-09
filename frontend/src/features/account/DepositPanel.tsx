@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { Deposit, DepositStatus, RunAction } from "../../domain/types";
+import type { BankPayment, Deposit, DepositStatus, RunAction } from "../../domain/types";
 import { DEPOSIT_MAX_VND, DEPOSIT_MIN_VND, formatEthAmount, formatVnd, parseDepositVnd, WEI_PER_VND } from "../../domain/money";
 import { cancelDeposit, createDeposit, listDeposits, payMockDeposit, retryDepositPayout } from "../../services/account";
 import { formatDate } from "../../shared/format";
@@ -8,7 +8,9 @@ import { errorMessage } from "../../wallet";
 import { Copyable } from "../../shared/ui/CopyButton";
 import { TxHash } from "../chain/ReceiptLink";
 
-const PRESETS = [100_000, 500_000, 1_000_000, 5_000_000];
+const PRESETS = [10_000, 50_000, 100_000, 500_000];
+const POLL_MS = 3000;
+const isBank = (deposit: Deposit) => deposit.gateway === "sepay" || deposit.gateway === "sepay-manual";
 const statusLabels: Record<DepositStatus, string> = { Pending: "Đang chờ", Succeeded: "Thành công", Failed: "Thất bại", Cancelled: "Đã hủy", Expired: "Hết hạn" };
 const display = (vnd: number) => formatVnd(BigInt(vnd) * WEI_PER_VND);
 const code = (deposit: Deposit) => deposit.id.slice(0, 8).toUpperCase();
@@ -33,7 +35,33 @@ export default function DepositPanel({ token, busy, run, revision, walletAddress
     return () => controller.abort();
   }, [token, revision]);
   const active = deposits?.find(item => item.status === "Pending");
-  const unsent = deposits?.find(item => item.payoutStatus === "Queued");
+  // A bank deposit's ETH is sent by the server on its own, so only the simulator needs a retry button.
+  const unsent = deposits?.find(item => item.payoutStatus === "Queued" && item.gateway === "mock");
+  // Bank money arrives outside the app: watch the request until the transfer is seen and the ETH has left.
+  const watching = deposits?.some(item => isBank(item) && (item.status === "Pending" || item.payoutStatus === "Queued"));
+  const watched = useRef<string | null>(null);
+  const pendingBank = active && isBank(active) ? active.id : null;
+  useEffect(() => {
+    if (pendingBank) watched.current = pendingBank;
+  }, [pendingBank]);
+  useEffect(() => {
+    if (!watching) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      listDeposits(token, controller.signal).then(next => {
+        const id = watched.current;
+        const done = id ? next.find(item => item.id === id) : undefined;
+        if (done && done.status !== "Pending" && done.payoutStatus !== "Queued") {
+          watched.current = null;
+          if (done.status === "Succeeded") reportPayout(done);
+          else if (done.status === "Expired") setResult(`Yêu cầu nạp đã hết hạn. ${unchanged} Nếu bạn đã chuyển khoản, Kế toán sẽ đối soát và ghi có thủ công.`);
+        }
+        setDeposits(next);
+      }).catch(() => undefined);
+    }, POLL_MS);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [watching, token]);
   const unchanged = walletAddress ? "Ví của bạn không thay đổi." : "Số dư không thay đổi.";
   const attempt = (label: string, action: () => Promise<void>) => {
     setError(""); setResult("");
@@ -51,6 +79,7 @@ export default function DepositPanel({ token, busy, run, revision, walletAddress
     void attempt("Tạo yêu cầu nạp", async () => {
       const created = await createDeposit(token, { amountVnd: parseDepositVnd(amount), reference: reference.current });
       replace(created); setAmount(""); reference.current = crypto.randomUUID();
+      if (isBank(created)) watched.current = created.id;
     });
   }
   const pay = (deposit: Deposit, outcome: "Succeeded" | "Failed") => void attempt("Thanh toán giả lập", async () => {
@@ -77,7 +106,10 @@ export default function DepositPanel({ token, busy, run, revision, walletAddress
   });
 
   return <section className="panel deposit-panel" aria-label="Nạp tiền"><h2>Nạp tiền</h2>
-    {active ? <div className="mock-gateway" role="group" aria-label="Cổng thanh toán giả lập">
+    {active?.payment ? <BankTransfer deposit={active} payment={active.payment} busy={busy} selfHeld={!!walletAddress} onCancel={() => cancel(active)} />
+    : active && isBank(active) ? <p className="banner" role="alert">Yêu cầu {code(active)} đang chờ chuyển khoản nhưng máy chủ đã tắt SePay. Liên hệ Kế toán trước khi chuyển tiền.</p>
+    : deposits?.some(item => isBank(item) && item.payoutStatus === "Queued") ? <p className="deposit-result" role="status">Đã nhận chuyển khoản, đang gửi ETH…</p>
+    : active ? <div className="mock-gateway" role="group" aria-label="Cổng thanh toán giả lập">
       <p className="mock-gateway-badge">Cổng thanh toán giả lập</p>
       <p className="small muted">Bản demo: không có tiền thật nào được chuyển. Bạn tự chọn kết quả thanh toán.</p>
       <dl><dt>Mã yêu cầu</dt><dd className="mono">{code(active)}</dd><dt>Số tiền</dt><dd data-testid="deposit-amount"><strong>{display(active.amountVnd)}</strong></dd>{walletAddress && active.payoutAddress && <><dt>ETH nhận được</dt><dd>{formatEthAmount(active.amountWei)}</dd><dt>Ví nhận</dt><dd><Copyable value={active.payoutAddress} label="ví nhận" /></dd></>}<dt>Hết hạn lúc</dt><dd>{formatDate(active.expiresAt)}</dd></dl>
@@ -102,4 +134,35 @@ export default function DepositPanel({ token, busy, run, revision, walletAddress
       <td data-label="Số tiền" className="amount">{display(item.amountVnd)}</td><td data-label="Trạng thái">{statusText(item, !!walletAddress)}{item.payoutTransactionHash && <div className="small"><TxHash hash={item.payoutTransactionHash} /></div>}</td>
     </tr>)}</tbody></table></div></div>}
   </section>;
+}
+
+function remaining(expiresAt: string, now: number) {
+  const seconds = Math.max(0, Math.floor((Date.parse(expiresAt) - now) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+// Real money: the user transfers from their own bank app, and SePay tells the server when it arrives.
+function BankTransfer({ deposit, payment, busy, selfHeld, onCancel }: { deposit: Deposit; payment: BankPayment; busy: boolean; selfHeld: boolean; onCancel: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  const left = remaining(deposit.expiresAt, now);
+  return <div className="bank-transfer" role="group" aria-label="Chuyển khoản ngân hàng">
+    <img className="bank-qr" src={payment.qrUrl} width={240} height={240} alt={`Mã QR chuyển ${display(deposit.amountVnd)} với nội dung ${payment.code}`} />
+    <div className="bank-transfer-info">
+      <p className="mock-gateway-badge">Chuyển khoản ngân hàng</p>
+      <p className="small muted">Quét mã QR bằng app ngân hàng, hoặc chuyển tay với đúng số tiền và nội dung bên dưới. Số dư được cộng tự động khi ngân hàng báo tiền về.</p>
+      <dl>
+        <dt>Ngân hàng</dt><dd>{payment.bankName || "—"}</dd>
+        <dt>Số tài khoản</dt><dd><Copyable value={payment.accountNumber} label="số tài khoản" /></dd>
+        <dt>Chủ tài khoản</dt><dd>{payment.accountName}</dd>
+        <dt>Số tiền</dt><dd data-testid="deposit-amount"><strong>{display(deposit.amountVnd)}</strong></dd>
+        <dt>Nội dung</dt><dd data-testid="deposit-code"><Copyable value={payment.code} label="nội dung chuyển khoản" /></dd>
+        {selfHeld && <><dt>ETH nhận được</dt><dd>{formatEthAmount(deposit.amountWei)}</dd></>}
+        <dt>Còn lại</dt><dd className="mono" aria-live="off">{left}</dd>
+      </dl>
+      <p className="small">Nhập <strong>đúng nội dung {payment.code}</strong> và <strong>đúng số tiền</strong>. Chuyển sai sẽ không được cộng tự động mà phải chờ Kế toán đối soát.</p>
+      <p className="small muted" role="status">Đang chờ tiền về…</p>
+      <div className="mock-gateway-actions"><button type="button" className="secondary" disabled={busy} onClick={onCancel}>Hủy yêu cầu</button></div>
+    </div>
+  </div>;
 }

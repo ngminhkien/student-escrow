@@ -1,0 +1,10 @@
+# Only SePay's webhook goes through the tunnel. Everything else on the local API (login, admin, wallets) answers 404 from ngrok
+# and never reaches the machine, so a public URL does not expose the app.
+on_http_request:
+  - expressions:
+      - "!(req.method == 'POST' && req.url.path == '/api/payments/sepay/webhook')"
+    actions:
+      - type: custom-response
+        config:
+          status_code: 404
+          body: Not found

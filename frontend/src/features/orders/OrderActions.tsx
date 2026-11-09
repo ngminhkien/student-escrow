@@ -13,6 +13,7 @@ import { useOrderEligibility } from "./useOrderEligibility";
 import StandardTermsPanel, { useStandardTerms } from "./StandardTermsPanel";
 import { Copyable } from "../../shared/ui/CopyButton";
 import { TxHash } from "../chain/ReceiptLink";
+import { product as productOf } from "../../domain/product";
 export default function OrderActions({ session, account, canSign, network, chainTime, busy, run, record, view, blockedHash, onRefresh, custodial }: OrdersProps & { view: OrderView; blockedHash: boolean; onRefresh: () => void }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [deliveryAcknowledged, setDeliveryAcknowledged] = useState(false);
@@ -26,6 +27,8 @@ export default function OrderActions({ session, account, canSign, network, chain
   const needsVerification = !view.chain || view.chain.state === "Created" || view.chain.state === "Accepted";
   const eligibility = useOrderEligibility(draft, network, needsVerification);
   const product = view.files.find(file => file.kind === "product");
+  const { file: z, fileFull, document } = productOf(draft);
+  const sendLabel = document ? "Xác nhận đã gửi tài liệu" : "Xác nhận đã gửi code";
   const seller = sameAddress(account, draft.seller);
   const buyer = sameAddress(account, draft.buyer);
   // The wording is checked against the hash sealed into this order, so the Seller agrees to exactly what the Buyer did.
@@ -69,10 +72,10 @@ export default function OrderActions({ session, account, canSign, network, chain
       case "cancel": method = "cancelOrder"; args = [id]; break;
       case "deposit": method = "deposit"; args = [id, { value: BigInt(fresh.draft.amountWei) }]; break;
       case "deliver": {
-        if (!deliveryAcknowledged || delivery.value) throw new Error("Xác nhận ZIP đã tải lên trước khi bàn giao. Nếu giao dịch đã gửi, chờ xác nhận và đồng bộ.");
+        if (!deliveryAcknowledged || delivery.value) throw new Error(`Xác nhận ${z} đã tải lên trước khi bàn giao. Nếu giao dịch đã gửi, chờ xác nhận và đồng bộ.`);
         const file = fresh.files.find(item => item.kind === "product");
-        if (blockedHash) throw new Error("Hash ZIP đã tải lên không khớp, không thể ký bàn giao.");
-        if (!file) throw new Error("Upload ZIP sản phẩm trước khi bàn giao.");
+        if (blockedHash) throw new Error(`Hash ${z} đã tải lên không khớp, không thể ký bàn giao.`);
+        if (!file) throw new Error(`Upload ${z} sản phẩm trước khi bàn giao.`);
         method = "markDelivered"; args = [id, file.sha256]; break;
       }
       case "confirm": if (!acknowledged) throw new Error("Xác nhận bạn đã kiểm tra sản phẩm trước khi nghiệm thu."); method = "confirmReceipt"; args = [id]; break;
@@ -116,10 +119,10 @@ export default function OrderActions({ session, account, canSign, network, chain
     : view.chain.state !== "Funded" ? "Trạng thái đơn hiện tại không cho phép bàn giao."
     : !chainTime ? "Đang kiểm tra thời gian blockchain."
     : chainTime > draft.deliveryDeadline ? "Đã quá hạn giao. Không thể xác nhận bàn giao; Buyer có thể yêu cầu hoàn tiền."
-    : blockedHash ? "Hash ZIP không khớp. Bàn giao đang bị khóa."
-    : !product ? "Bước tiếp theo: tải file ZIP mã nguồn lên ở mục Sản phẩm bàn giao phía trên."
-    : custodial ? "Kiểm tra ZIP đã tải lên, tích ô xác nhận rồi bấm nút bên dưới."
-    : "Kiểm tra ZIP đã tải lên, tích ô xác nhận rồi bấm nút bên dưới. MetaMask sẽ yêu cầu bạn xác nhận giao dịch bàn giao và phí gas.";
+    : blockedHash ? `Hash ${z} không khớp. Bàn giao đang bị khóa.`
+    : !product ? `Bước tiếp theo: tải file ${fileFull} lên ở mục Sản phẩm bàn giao phía trên.`
+    : custodial ? `Kiểm tra ${z} đã tải lên, tích ô xác nhận rồi bấm nút bên dưới.`
+    : `Kiểm tra ${z} đã tải lên, tích ô xác nhận rồi bấm nút bên dưới. MetaMask sẽ yêu cầu bạn xác nhận giao dịch bàn giao và phí gas.`;
   function button(action: keyof ReturnType<typeof actions>, label: string) {
     const createLabel = creation.created ? "Đã tạo trên chain" : creation.submission ? "Đang chờ xác nhận / đồng bộ" : label;
     return allowed[action] && <button className={action === "dispute" || action === "refund" ? "secondary" : undefined} disabled={disabled || ((action === "create" || action === "deposit") && !eligibility.ready) || (action === "create" && creation.blocked) || (action === "deliver" && (!product || blockedHash)) || (action === "confirm" && !acknowledged)}
@@ -148,17 +151,17 @@ export default function OrderActions({ session, account, canSign, network, chain
       </section>}
       {buyer && view.chain?.state === "Created" && <p role="status">Đang chờ Seller đọc và chấp nhận điều khoản. Bạn chưa cần ký quỹ.</p>}
       <div className="row">{button("create", "Tạo đơn trên chain")}{button("deposit", custodial ? `Ký quỹ ${formatVnd(draft.amountWei)}` : `Nạp ${eth(draft.amountWei)} ETH`)}</div>
-      {seller && <section className="seller-delivery" aria-label="Xác nhận bàn giao mã nguồn"><h3>Xác nhận bàn giao mã nguồn</h3><p>{deliveryReason}</p>
-        {!deliveryComplete && <label className="checkbox"><input type="checkbox" checked={deliveryAcknowledged} disabled={disabled || !allowed.deliver || !product || blockedHash || !!delivery.value} onChange={event => setDeliveryAcknowledged(event.target.checked)} />Tôi xác nhận ZIP đã tải lên là mã nguồn hoàn chỉnh theo điều khoản của đơn.</label>}
-        <button disabled={disabled || !allowed.deliver || !product || blockedHash || !deliveryAcknowledged || !!delivery.value} onClick={() => void run("Xác nhận đã gửi code", () => transact("deliver"), { inlineError: true })}>{deliveryComplete ? "Đã xác nhận bàn giao" : delivery.value ? "Đang chờ xác nhận bàn giao" : "Xác nhận đã gửi code"}</button>
+      {seller && <section className="seller-delivery" aria-label="Xác nhận bàn giao sản phẩm"><h3>Xác nhận bàn giao {document ? "tài liệu" : "mã nguồn"}</h3><p>{deliveryReason}</p>
+        {!deliveryComplete && <label className="checkbox"><input type="checkbox" checked={deliveryAcknowledged} disabled={disabled || !allowed.deliver || !product || blockedHash || !!delivery.value} onChange={event => setDeliveryAcknowledged(event.target.checked)} />Tôi xác nhận {z} đã tải lên là {document ? "tài liệu" : "mã nguồn"} hoàn chỉnh theo điều khoản của đơn.</label>}
+        <button disabled={disabled || !allowed.deliver || !product || blockedHash || !deliveryAcknowledged || !!delivery.value} onClick={() => void run(sendLabel, () => transact("deliver"), { inlineError: true })}>{deliveryComplete ? "Đã xác nhận bàn giao" : delivery.value ? "Đang chờ xác nhận bàn giao" : sendLabel}</button>
         {delivery.value && <p className="small">Giao dịch: <TxHash hash={delivery.value.hash} /></p>}
       </section>}
       {!view.chain && creation.created && <p role="status">Đơn đã được tạo trên blockchain. Đang chờ backend đồng bộ để mở bước nạp ETH; không cần bấm tạo lại.</p>}
       {!view.chain && creation.submission && !creation.created && <p role="status">Đã gửi giao dịch tạo đơn. Đang kiểm tra kết quả; nút tạo lại đã bị khóa. <TxHash hash={creation.submission.hash} /></p>}
       {allowed.create && creation.error && <p className="banner" role="alert">Chưa kiểm tra được đơn trên blockchain. Nút tạo đơn đang khóa để tránh gửi trùng. {creation.error} <button className="secondary" disabled={busy} onClick={creation.refresh}>Kiểm tra lại giao dịch tạo đơn</button></p>}
-      {allowed.deliver && !product && <p>Seller cần upload ZIP trước khi ký bàn giao.</p>}
+      {allowed.deliver && !product && <p>Seller cần upload {z} trước khi ký bàn giao.</p>}
       {allowed.confirm && <div><label className="checkbox"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Tôi đã kiểm tra file và chấp nhận sản phẩm theo điều khoản.</label>{button("confirm", "Xác nhận nghiệm thu")}</div>}
-      {view.chain?.state === "Delivered" && !view.deliveryFileMatchesChain && <p className="banner">Hash bàn giao trên chain chưa khớp ZIP lưu trên hệ thống. Kiểm tra file hoặc mở tranh chấp trong hạn.</p>}
+      {view.chain?.state === "Delivered" && !view.deliveryFileMatchesChain && <p className="banner">Hash bàn giao trên chain chưa khớp {z} lưu trên hệ thống. Kiểm tra file hoặc mở tranh chấp trong hạn.</p>}
       {allowed.resolve && <div className="resolution"><label>Phần Seller được hưởng (%)<input type="number" min={0} max={100} step="0.01" value={percent} onChange={e => setPercent(e.target.value)} /></label>
         {preview && <p>Buyer hoàn {formatVnd(preview.buyer)} · Seller thực nhận {formatVnd(preview.seller)} · Phí {formatVnd(preview.fee)} <span className="small muted">({eth(preview.buyer.toString())} / {eth(preview.seller.toString())} / {eth(preview.fee.toString())} ETH)</span></p>}
         {button("resolve", "Phân xử và thanh toán")}</div>}

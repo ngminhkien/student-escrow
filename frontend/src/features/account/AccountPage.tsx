@@ -7,9 +7,7 @@ import { sameAddress } from "../../rules";
 import type { Kyc, LinkedWallet, NetworkStatus, RunAction, Session, WalletAccount } from "../../types";
 import { Icon } from "../../shared/ui/Icon";
 import { Copyable } from "../../shared/ui/CopyButton";
-import DepositPanel from "./DepositPanel";
-import WalletLedger from "./WalletLedger";
-import { formatEthAmount, formatVnd, VND_PER_ETH } from "../../domain/money";
+import { formatEthAmount, formatVnd, VND_PER_ETH, WEI_PER_VND } from "../../domain/money";
 
 export interface AccountPageProps {
   session: Session; account: string; canSign: boolean; network: NetworkStatus; busy: boolean; run: RunAction;
@@ -109,7 +107,7 @@ export default function AccountPage({ session, account, canSign, network, busy, 
       {error && <p role="alert">{error}</p>}
       <dl><dt>Ví liên kết</dt><dd>{wallet?.address ? <Copyable value={wallet.address} label="ví liên kết" /> : "Chưa liên kết"}</dd><dt>Mạng của ví liên kết</dt><dd>{wallet?.chainId ?? "—"}</dd></dl>
       {!wallet?.custodial && <dl><dt>Ví đang chọn trong MetaMask</dt><dd>{account ? <Copyable value={account} label="ví đang chọn" /> : "Chưa kết nối"}</dd></dl>}
-      {wallet?.custodial && ledger && <dl><dt>Số dư khả dụng</dt><dd data-testid="ledger-balance"><strong>{formatVnd(ledger.balanceWei)}</strong> <span className="muted">{formatEthAmount(ledger.balanceWei)}</span></dd><dt>Đang ký quỹ</dt><dd>{formatVnd(ledger.lockedWei)}</dd><dt>Tỷ giá cố định</dt><dd>1 ETH = {formatVnd(VND_PER_ETH * 10n ** 10n)}</dd></dl>}
+      {wallet?.custodial && ledger && <dl><dt>Số dư khả dụng</dt><dd data-testid="ledger-balance"><strong>{formatVnd(ledger.balanceWei)}</strong> <span className="muted">{formatEthAmount(ledger.balanceWei)}</span></dd><dt>Đang ký quỹ</dt><dd>{formatVnd(ledger.lockedWei)}</dd><dt>Tỷ giá cố định</dt><dd>1 ETH = {formatVnd(VND_PER_ETH * WEI_PER_VND)}</dd></dl>}
       {!wallet?.linked && <><p>Chọn ví bạn muốn dùng và ký xác nhận một lần. Chữ ký liên kết không chuyển ETH và không tốn gas. Sau khi liên kết, bạn nạp được ETH vào ví ngay tại trang này.</p>
         {chooseWallet && <button className="secondary" disabled={busy} onClick={() => void run("Chọn ví MetaMask", chooseWallet)}>Đổi ví MetaMask</button>}{" "}
         <button disabled={busy || !canSign || !wallet} onClick={() => void run("Liên kết ví", link)}>Ký và liên kết ví</button></>}
@@ -133,5 +131,5 @@ export default function AccountPage({ session, account, canSign, network, busy, 
       </form>
       {kyc?.status === "VERIFIED" && <p>Hồ sơ VERIFIED không nhận nộp lại. Hồ sơ REJECTED có thể sửa mẫu và nộp lại.</p>}
     </section>
-  </div>{wallet?.linked && (wallet.custodial ? !!ledger : !!wallet.address) && <DepositPanel token={session.accessToken} busy={busy} run={run} revision={revision} walletAddress={wallet.custodial ? null : wallet.address} />}{wallet?.custodial && ledger && <WalletLedger account={ledger} />}</div>;
+  </div>{wallet?.linked && <p className="muted account-wallet-note">Nạp, rút và lịch sử số dư nằm ở tab Ví.</p>}</div>;
 }

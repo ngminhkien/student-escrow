@@ -27,7 +27,7 @@ for (const scenario of ["provider replaced during challenge", "logout during sig
       else await route.fulfill({ json: path.endsWith("/orders") ? [] : path.endsWith("/wallets/me") ? { linked: false, address: null, chainId: null } : { status: "Unavailable", isMock: true } });
     });
     await page.goto("/");
-    await page.getByRole("button", { name: "Tài khoản & ví", exact: true }).click();
+    await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
     await page.getByRole("button", { name: "Ký và liên kết ví", exact: true }).click();
     await expect.poll(() => challengeStarted).toBeTruthy();
     if (scenario === "provider replaced during challenge") {

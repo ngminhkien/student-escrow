@@ -44,6 +44,7 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
     {
         OrderRules.Validate(request, clock.GetUtcNow().ToUnixTimeSeconds());
         var category = OrderCategories.Normalize(request.Category);
+        var productType = ProductTypes.Normalize(request.ProductType);
         var deployment = await Active(ct);
         var buyer = await Wallet(userId, ct);
         var seller = (await Party(request.SellerEmail, deployment.ChainId, ct)).Address;
@@ -58,11 +59,61 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
             Description = request.Description.Trim(), AcceptanceCriteria = request.AcceptanceCriteria.Trim(),
             DeliveryDeadline = request.DeliveryDeadline, ReviewWindow = request.ReviewWindow,
             ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = clock.GetUtcNow(),
-            StandardTermsVersion = StandardTerms.Current.Version, BuyerAcceptedTermsAt = clock.GetUtcNow(), Category = category };
+            StandardTermsVersion = StandardTerms.Current.Version, BuyerAcceptedTermsAt = clock.GetUtcNow(), Category = category, ProductType = productType };
         OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress);
         db.Add(draft);
         await db.SaveChangesAsync(ct);
         return await View(draft, ct);
+    }
+    // The sell order behind a MetaMask withdrawal. Added to the context unsaved, so the caller stores it with its withdrawal row.
+    public async Task<OrderDraft> PrepareWithdrawalAsync(Guid userId, string accountantEmail, string amountWei, string description,
+        string acceptanceCriteria, long deliveryDeadline, long reviewWindow, CancellationToken ct)
+    {
+        var deployment = await Active(ct);
+        var buyer = await Wallet(userId, ct);
+        string seller;
+        try { seller = (await Party(accountantEmail, deployment.ChainId, ct)).Address; }
+        catch (ApplicationError error) when (error.Code == "PARTY_NOT_FOUND")
+        { throw new ApplicationError("ACCOUNTANT_UNAVAILABLE", "Tài khoản Kế toán chưa được tạo hoặc chưa có ví.", 503); }
+        var arbiter = await DefaultArbiter(deployment, buyer.Address, seller, ct)
+            ?? throw new ApplicationError("ARBITER_UNAVAILABLE", "Chưa có Arbiter được duyệt để bảo vệ đơn rút.", 503);
+        if (buyer.ChainId != deployment.ChainId || buyer.Address == seller)
+            throw new ApplicationError("INVALID_PARTIES", "Use three different wallets on the configured chain.", 400);
+        var now = clock.GetUtcNow();
+        var draft = new OrderDraft { Id = Guid.NewGuid(), BuyerUserId = userId, DeploymentId = deployment.Id,
+            Buyer = buyer.Address, Seller = seller, Arbiter = arbiter, AmountWei = amountWei,
+            Description = description, AcceptanceCriteria = acceptanceCriteria, DeliveryDeadline = deliveryDeadline, ReviewWindow = reviewWindow,
+            ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = now,
+            StandardTermsVersion = StandardTerms.Current.Version, BuyerAcceptedTermsAt = now, IsWithdrawal = true };
+        OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress);
+        db.Add(draft);
+        return draft;
+    }
+    // The demo has one Arbiter, the Admin (decided 07/11/2026). With several, the lowest address that is not a party is taken.
+    private Task<string?> DefaultArbiter(ChainDeployment deployment, string buyer, string seller, CancellationToken ct) =>
+        db.Set<ChainArbiter>().AsNoTracking()
+            .Where(a => a.DeploymentId == deployment.Id && a.Approved && a.Address != buyer && a.Address != seller)
+            .OrderBy(a => a.Address).Select(a => a.Address).FirstOrDefaultAsync(ct);
+    public async Task<OrderDraft> PrepareJobAsync(Guid buyerUserId, Guid sellerUserId, JobDraftTerms terms, CancellationToken ct)
+    {
+        var deployment = await Active(ct);
+        var buyer = await Wallet(buyerUserId, ct);
+        var seller = await Wallet(sellerUserId, ct);
+        if (buyer.ChainId != deployment.ChainId || seller.ChainId != deployment.ChainId || buyer.Address == seller.Address)
+            throw new ApplicationError("INVALID_PARTIES", "Use three different wallets on the configured chain.", 400);
+        var arbiter = await DefaultArbiter(deployment, buyer.Address, seller.Address, ct)
+            ?? throw new ApplicationError("ARBITER_UNAVAILABLE", "Chưa có Arbiter được duyệt để bảo vệ đơn.", 503);
+        var now = clock.GetUtcNow();
+        var draft = new OrderDraft { Id = Guid.NewGuid(), BuyerUserId = buyerUserId, DeploymentId = deployment.Id,
+            Buyer = buyer.Address, Seller = seller.Address, Arbiter = arbiter, AmountWei = terms.AmountWei,
+            Description = terms.Description, AcceptanceCriteria = terms.AcceptanceCriteria,
+            DeliveryDeadline = terms.DeliveryDeadline, ReviewWindow = terms.ReviewWindow,
+            ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = now,
+            StandardTermsVersion = StandardTerms.Current.Version, BuyerAcceptedTermsAt = now,
+            Category = terms.Category, ProductType = terms.ProductType };
+        OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress);
+        db.Add(draft);
+        return draft;
     }
     public async Task<PartyLookupResponse> FindPartyAsync(Guid userId, string email, CancellationToken ct)
     {
@@ -114,6 +165,8 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
         var wallet = await Wallet(userId, ct);
         var drafts = await db.Set<OrderDraft>().AsNoTracking().Where(d =>
             (d.Buyer == wallet.Address || d.Seller == wallet.Address || d.Arbiter == wallet.Address)
+            // Withdrawals live on the account and Accountant pages; the Arbiter still finds them here to settle a dispute.
+            && (!d.IsWithdrawal || d.Arbiter == wallet.Address)
             && db.Set<ChainDeployment>().Any(dep => dep.Id == d.DeploymentId && dep.ChainId == wallet.ChainId))
             .OrderByDescending(d => d.CreatedAt).ThenBy(d => d.Id).Skip(Math.Max(0, skip)).Take(50).ToListAsync(ct);
         var result = new List<OrderView>();
@@ -158,7 +211,9 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
         var safeName = Path.GetFileName(name.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(safeName) || safeName.Length > 150 || safeName.Any(char.IsControl))
             throw new ApplicationError("INVALID_FILENAME", "Use a filename of 1-150 characters.", 400);
-        var bytes = await OrderRules.ReadFileAsync(content, kind, safeName, ct);
+        if (kind == "product" && draft.IsWithdrawal)
+            throw new ApplicationError("INVALID_FILE_KIND", "Đơn rút tiền không có file bàn giao.", 400);
+        var bytes = await OrderRules.ReadFileAsync(content, kind, safeName, ct, draft.ProductType);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await SqlLocks.AcquireAsync(db, "escrow:files:" + id, ct);
         var view = await View(draft, ct);

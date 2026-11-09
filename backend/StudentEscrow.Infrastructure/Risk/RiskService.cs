@@ -17,6 +17,7 @@ public sealed class RiskService(StudentEscrowDbContext db, IRiskModel model, Tim
     {
         var draft = await db.Set<OrderDraft>().AsNoTracking().SingleOrDefaultAsync(item => item.Id == draftId, ct)
             ?? throw new ApplicationError("ORDER_NOT_FOUND", "Order or file not found.", 404);
+        if (draft.IsWithdrawal) throw new ApplicationError("RISK_NOT_APPLICABLE", "Đơn rút tiền không chấm điểm rủi ro.", 409);
         var now = clock.GetUtcNow();
         try
         {

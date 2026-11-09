@@ -19,7 +19,11 @@ public static class ChainHistory
 
     public static async Task<IReadOnlyList<ChainOrderFacts>> LoadAsync(StudentEscrowDbContext db, Guid deploymentId, CancellationToken ct)
     {
-        var orders = await db.Set<ChainOrder>().AsNoTracking().Where(order => order.DeploymentId == deploymentId).ToListAsync(ct);
+        // Withdrawals sell ETH to the platform; they say nothing about how a seller trades.
+        var withdrawals = (await db.Set<OrderDraft>().AsNoTracking().Where(draft => draft.DeploymentId == deploymentId && draft.IsWithdrawal)
+            .Select(draft => new { draft.Buyer, draft.ClientReference }).ToListAsync(ct)).Select(draft => (draft.Buyer, draft.ClientReference)).ToHashSet();
+        var orders = (await db.Set<ChainOrder>().AsNoTracking().Where(order => order.DeploymentId == deploymentId).ToListAsync(ct))
+            .Where(order => !withdrawals.Contains((order.Buyer, order.ClientReference))).ToList();
         var events = await (from ev in db.Set<ChainEvent>().AsNoTracking()
                             join block in db.Set<ChainBlock>().AsNoTracking()
                                 on new { ev.DeploymentId, Number = ev.BlockNumber } equals new { block.DeploymentId, block.Number }

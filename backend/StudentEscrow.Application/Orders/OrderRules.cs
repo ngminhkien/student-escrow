@@ -11,6 +11,7 @@ namespace StudentEscrow.Application.Orders;
 
 public static class OrderRules
 {
+    // The largest product of any type; ProductTypes.Limit gives the one for an order.
     public const long ProductLimit = 50_000_000;
     public const long EvidenceLimit = 5_000_000;
     public const long TotalLimit = 75_000_000;
@@ -33,11 +34,11 @@ public static class OrderRules
     {
         draft.TermsJson = JsonSerializer.Serialize(new
         {
-            version = 2, chainId, contract, deploymentId = draft.DeploymentId,
+            version = 3, chainId, contract, deploymentId = draft.DeploymentId,
             clientReference = draft.ClientReference, buyer = draft.Buyer, seller = draft.Seller,
             arbiter = draft.Arbiter, description = draft.Description, acceptanceCriteria = draft.AcceptanceCriteria,
             amountWei = draft.AmountWei, deliveryDeadline = draft.DeliveryDeadline, reviewWindow = draft.ReviewWindow,
-            feeBps = 100, standardTermsVersion = draft.StandardTermsVersion,
+            feeBps = 100, productType = draft.ProductType, standardTermsVersion = draft.StandardTermsVersion,
             standardTermsHash = StandardTerms.Find(draft.StandardTermsVersion)?.Hash ?? ""
         });
         draft.TermsHash = Hash(Encoding.UTF8.GetBytes(draft.TermsJson));
@@ -49,9 +50,9 @@ public static class OrderRules
         && draft.AmountWei == order.AmountWei && draft.TermsHash == order.TermsHash
         && draft.DeliveryDeadline == order.DeliveryDeadline && draft.ReviewWindow == order.ReviewWindow;
 
-    public static async Task<byte[]> ReadFileAsync(Stream source, string kind, string name, CancellationToken ct)
+    public static async Task<byte[]> ReadFileAsync(Stream source, string kind, string name, CancellationToken ct, string? productType = null)
     {
-        var limit = kind switch { "product" => ProductLimit, "evidence" => EvidenceLimit,
+        var limit = kind switch { "product" => ProductTypes.Limit(productType), "evidence" => EvidenceLimit,
             _ => throw new ApplicationError("INVALID_FILE_KIND", "Use product or evidence.", 400) };
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -65,7 +66,18 @@ public static class OrderRules
         if (bytes.Length == 0) throw new ApplicationError("EMPTY_FILE", "File must not be empty.", 400);
         var extension = Path.GetExtension(name).ToLowerInvariant();
         var valid = false;
-        if (kind == "product" && extension == ".zip")
+        if (kind == "product" && !ProductTypes.Extensions(productType).Contains(extension))
+            throw new ApplicationError("INVALID_FILE_FORMAT", ProductTypes.Of(productType) == ProductTypes.Document
+                ? "Đơn này nhận tài liệu .pdf, .docx hoặc .pptx." : "Đơn này nhận mã nguồn dạng .zip.", 400);
+        if (kind == "product" && extension != ".zip")
+            valid = extension switch
+            {
+                ".pdf" => EvidenceFormat.IsPdf(bytes),
+                ".docx" => EvidenceFormat.IsOpenXml(bytes, "word/document.xml"),
+                ".pptx" => EvidenceFormat.IsOpenXml(bytes, "ppt/presentation.xml"),
+                _ => false
+            };
+        else if (kind == "product")
         {
             try
             {
@@ -97,6 +109,6 @@ public static class OrderRules
         if ((kind == "product" && files.Any(f => f.Kind == "product"))
             || (kind == "evidence" && files.Count(f => f.Kind == "evidence") >= 5)
             || files.Sum(f => f.Length) + length > TotalLimit)
-            throw new ApplicationError("FILE_QUOTA", "One immutable product ZIP and at most five evidence files per order.", 409);
+            throw new ApplicationError("FILE_QUOTA", "One immutable product file and at most five evidence files per order.", 409);
     }
 }

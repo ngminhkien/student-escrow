@@ -10,6 +10,8 @@ public sealed class CreateDraftRequest
     [Required, StringLength(42, MinimumLength = 42)] public string Arbiter { get; init; } = "";
     [Required, StringLength(32)] public string AcceptedTermsVersion { get; init; } = "";
     [StringLength(32)] public string? Category { get; init; }
+    // ProductTypes: source (.zip) or document (.pdf, .docx, .pptx). Omitted means source.
+    [StringLength(16)] public string? ProductType { get; init; }
     [Required, StringLength(4000)] public string Description { get; init; } = "";
     [Required, StringLength(4000)] public string AcceptanceCriteria { get; init; } = "";
     [Required, RegularExpression("^[1-9][0-9]{0,37}$")] public string AmountWei { get; init; } = "";
@@ -75,9 +77,17 @@ public sealed record OrderView(OrderDraft Draft, ChainOrder? Chain, bool TermsMa
     string SyncStatus, long LastIndexedBlock, DateTimeOffset? CheckedAt, IReadOnlyList<FileSummary> Files,
     bool DeliveryFileMatchesChain, OrderParties Parties);
 
+// What an accepted marketplace offer turns into (plan 4.2). The deadline is absolute; the service picks the Arbiter.
+public sealed record JobDraftTerms(string AmountWei, string Description, string AcceptanceCriteria, string ProductType, string Category,
+    long DeliveryDeadline, long ReviewWindow);
+
 public interface IOrderService
 {
+    // The order behind an accepted offer. Added to the context unsaved, so the caller stores it with the offer.
+    Task<OrderDraft> PrepareJobAsync(Guid buyerUserId, Guid sellerUserId, JobDraftTerms terms, CancellationToken ct);
     Task<OrderView> CreateAsync(Guid userId, CreateDraftRequest request, CancellationToken ct);
+    Task<OrderDraft> PrepareWithdrawalAsync(Guid userId, string accountantEmail, string amountWei, string description,
+        string acceptanceCriteria, long deliveryDeadline, long reviewWindow, CancellationToken ct);
     Task<PartyLookupResponse> FindPartyAsync(Guid userId, string email, CancellationToken ct);
     Task<IReadOnlyList<ArbiterResponse>> ArbitersAsync(CancellationToken ct);
     Task<IReadOnlyList<OrderView>> ListAsync(Guid userId, int skip, CancellationToken ct);

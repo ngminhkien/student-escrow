@@ -3,7 +3,18 @@ export type LinkedWallet = { linked: boolean; address: string | null; chainId: n
 export type LedgerEntry = { id: string; type: string; amountWei: string; amountVnd: string; balanceAfterWei: string; orderId: string | null; transactionHash: string | null; note: string | null; createdAt: string };
 export type WalletAccount = { custodial: boolean; address: string | null; balanceWei: string; balanceVnd: string; lockedWei: string; lockedVnd: string; vndPerEth: number; entries: LedgerEntry[] };
 export type DepositStatus = "Pending" | "Succeeded" | "Failed" | "Cancelled" | "Expired";
-export type Deposit = { id: string; amountVnd: number; amountWei: string; status: DepositStatus; gateway: string; gatewayTransactionId: string | null; createdAt: string; expiresAt: string; completedAt: string | null; payoutAddress?: string | null; payoutStatus?: DepositPayoutStatus | null; payoutTransactionHash?: string | null };
+export type Deposit = { id: string; amountVnd: number; amountWei: string; status: DepositStatus; gateway: string; gatewayTransactionId: string | null; createdAt: string; expiresAt: string; completedAt: string | null; payoutAddress?: string | null; payoutStatus?: DepositPayoutStatus | null; payoutTransactionHash?: string | null; payment?: BankPayment | null };
+// How to pay a bank deposit through SePay. Present only while the request is open.
+export type BankPayment = { bankName: string; accountNumber: string; accountName: string; code: string; qrUrl: string };
+export type BankTransactionStatus = "Matched" | "Unmatched" | "Ignored" | "Resolved";
+export type BankTransaction = { id: string; sepayId: number; transferType: string; amount: number; code: string | null; content: string | null; transactionDate: string | null; receivedAt: string; status: BankTransactionStatus; reason: string | null; depositRequestId: string | null; resolvedAt: string | null; note: string | null };
+export type WithdrawalStatus = "Pending" | "Paid" | "Rejected" | "Cancelled";
+export type Withdrawal = { id: string; amountVnd: number; amountWei: string; status: WithdrawalStatus; bankName: string; accountNumber: string; accountName: string; createdAt: string; processedAt: string | null; bankReference: string | null; reason: string | null; email?: string | null; fullName?: string | null;
+  // MetaMask withdrawals only: the escrow order selling the ETH to the Accountant, and its chain state and deadlines (Unix seconds).
+  draftId?: string | null; chainState?: OrderState | null; deliveryDeadline?: number | null; reviewDeadline?: number | null };
+export type AccountingRole = { accountant: boolean; admin: boolean };
+// Whole VND. See backend ReconciliationResponse for what each figure means.
+export type Reconciliation = { bankIn: number; bankInToWallets: number; bankUnresolved: number; withdrawalsPaid: number; withdrawalsPending: number; ledgerBalances: number; lockedInOrders: number; bankHeld: number; owed: number; gap: number; nonBankCredits: number; leftThroughOrders: number; unexplained: number; withdrawalsToWallets: number; accountantHolds: number };
 export type AdminChainOrder = { orderId: string; state: string; amountWei: string };
 export type DepositPayoutStatus = "Queued" | "Sending" | "Sent";
 export type AdminAccount = { userId: string; email: string; fullName: string; address: string; custodial: boolean; balanceWei: string; balanceVnd: string; chainBalanceWei: string; kycStatus: string; verifiedOnChain: boolean; approvedArbiter: boolean };
@@ -19,6 +30,10 @@ export type Draft = {
   description: string; acceptanceCriteria: string; amountWei: string; deliveryDeadline: number;
   reviewWindow: number; clientReference: string; termsJson: string; termsHash: string; createdAt: string;
   standardTermsVersion: string; buyerAcceptedTermsAt?: string | null;
+  // A MetaMask withdrawal: ETH sold to the Accountant. Only its Arbiter sees it among orders.
+  isWithdrawal?: boolean;
+  // domain/product.ts. Null on drafts sealed before the choice existed (source code) and on withdrawals.
+  productType?: "source" | "document" | null;
 };
 export type StandardTerms = { version: string; title: string; text: string; hash: string };
 export type PartyLookup = { fullName: string; maskedEmail: string; address: string };
@@ -51,5 +66,27 @@ export interface WalletLinkRequest { challengeId: string; signature: string }
 export interface KycSubmission { fullName: string; studentNumber: string; documentReference: string; selfieReference: string }
 export interface CreateOrderRequest {
   sellerEmail: string; arbiter: string; acceptedTermsVersion: string; description: string; acceptanceCriteria: string;
-  amountWei: string; deliveryDeadline: number; reviewWindow: number; category?: string;
+  amountWei: string; deliveryDeadline: number; reviewWindow: number; category?: string; productType?: "source" | "document";
 }
+
+// Marketplace (plan 4.2). backend Application/Jobs/JobContracts.cs.
+export type JobStatus = "Open" | "Assigned" | "Closed" | "Expired";
+export type OfferStatus = "Pending" | "Accepted" | "Withdrawn" | "Closed";
+export type DurationUnit = "days" | "minutes";
+export type JobOffer = {
+  id: string; jobPostId: string; jobTitle: string; jobStatus: JobStatus; sellerName: string;
+  priceVnd: number; duration: number; durationUnit: DurationUnit; message: string; status: OfferStatus; overBudget: boolean;
+  createdAt: string; updatedAt: string; draftId: string | null;
+};
+export type JobPost = {
+  id: string; title: string; description: string; acceptanceCriteria: string; productType: "source" | "document"; category: string;
+  budgetVnd: number | null; duration: number; reviewDuration: number; durationUnit: DurationUnit; status: JobStatus;
+  createdAt: string; expiresAt: string; buyerName: string; mine: boolean; offerCount: number;
+  myOffer: JobOffer | null; draftId: string | null;
+  // Every offer for the Buyer, only the caller's own for a Seller.
+  offers: JobOffer[];
+};
+export type CreateJobRequest = {
+  title: string; description: string; acceptanceCriteria: string; productType: "source" | "document"; category: string;
+  budgetVnd: number | null; duration: number; reviewDuration: number; durationUnit: DurationUnit;
+};

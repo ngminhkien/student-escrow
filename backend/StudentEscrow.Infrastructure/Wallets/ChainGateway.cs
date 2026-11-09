@@ -21,6 +21,8 @@ public interface IChainGateway
     Task<BigInteger> BalanceAsync(string address, CancellationToken ct);
     Task<string> CallAsync(string to, string data, CancellationToken ct);
     Task<string> SendAsync(byte[] privateKey, string from, string to, BigInteger value, string data, CancellationToken ct);
+    // Unix seconds the next block will carry. A local chain can run ahead of the wall clock, so deadlines start from here. 0 if unknown.
+    Task<long> PendingTimestampAsync(CancellationToken ct) => Task.FromResult(0L);
 }
 
 public static class TreasuryTransfers
@@ -80,6 +82,12 @@ public sealed class NethereumChainGateway(BlockchainSettings settings) : IChainG
 
     public async Task<BigInteger> BalanceAsync(string address, CancellationToken ct) =>
         Parse(await Rpc<string>("eth_getBalance", ct, address, "latest"));
+
+    public async Task<long> PendingTimestampAsync(CancellationToken ct)
+    {
+        var block = await Rpc<JObject?>("eth_getBlockByNumber", ct, "pending", false);
+        return block?["timestamp"] is { } value ? (long)Parse((string)value!) : 0;
+    }
 
     public Task<string> CallAsync(string to, string data, CancellationToken ct) =>
         Rpc<string>("eth_call", ct, new { to, data }, "latest");

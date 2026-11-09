@@ -24,7 +24,11 @@ Kết quả phần 01: build sạch, 11 test lúc hoàn thành phần này và H
 
 **Người dùng chọn khi đăng ký và không đổi được sau đó.** Mặc định là **Hệ thống giữ ví hộ**: server sinh private key, mã hóa rồi lưu vào SQL, và tự ký giao dịch khi người dùng bấm thao tác; số dư nằm trong sổ cái SQL. Lựa chọn còn lại là **Tự giữ ví bằng MetaMask**: người dùng liên kết ví bằng chữ ký, tự xác nhận giao dịch và trả gas; số dư là ETH của ví, không có sổ cái; nạp tiền qua cổng sẽ nhận ETH thẳng vào ví. Hai loại ví giao dịch được với nhau trong cùng một đơn. Admin dùng loại nào cũng quản trị được, vì quyền nằm ở role trên contract của ví đã liên kết. `CustodialWallet__ImportHardhatWallets` (mặc định tắt) chuyển mọi tài khoản đang liên kết ví Hardhat #0–#19 sang ví lưu ký mỗi khi API khởi động, nên chỉ bật khi chạy `smoke:custodial`. Tài khoản dùng ví MetaMask khác (server không có khóa) tiếp tục ký bằng MetaMask như cũ và không có số dư sổ cái. API vẫn nhận `useExternalWallet: true` khi đăng ký để dùng ví tự giữ.
 
-**Tỷ giá cố định:** `1 ETH = 100.000.000 VND`, tức `1 VND = 10^10 wei`, nên đổi VND sang wei không bao giờ làm tròn. Đây là tỷ giá demo, không phải giá thị trường. Hằng số nằm ở `ExchangeRate.cs` và `frontend/src/domain/money.ts`; `rules.unit.ts` báo lỗi nếu hai bên lệch nhau. Xem qua `GET /api/wallets/exchange-rate`.
+**Tỷ giá cố định:** `1 ETH = 10.000 VND`, tức `1 VND = 10^14 wei`, nên đổi VND sang wei không bao giờ làm tròn. Đây là tỷ giá demo, không phải giá thị trường; chọn mức này để số ETH trên ví Hardhat (10.000 ETH mỗi tài khoản) đủ cho các khoản nạp thật nhỏ. Hằng số nằm ở `ExchangeRate.cs` và `frontend/src/domain/money.ts`; `rules.unit.ts` báo lỗi nếu hai bên lệch nhau. Xem qua `GET /api/wallets/exchange-rate`. Admin ghi có tối đa 10.000.000 ₫ (1.000 ETH) mỗi lần.
+
+> **Điểm rủi ro sau khi đổi tỷ giá:** mô hình trong `analytics/` được huấn luyện khi 1 ETH = 100.000.000 ₫ và dùng đặc trưng `AmountEth`. Cùng một số tiền VND nay thành số ETH lớn gấp 10.000 lần, nên điểm rủi ro và lý do "lớn hơn mức trung bình" có thể lệch cho đến khi huấn luyện lại (giai đoạn 9). Điểm chỉ Admin xem và chỉ để tham khảo.
+
+Đổi tỷ giá làm số wei trong sổ cái cũ sai nghĩa; chạy `scripts/demo-run.ps1` một lần sau khi cập nhật.
 
 **Khóa riêng:** AES-256-GCM, ciphertext gắn với UserId và địa chỉ ví nên chuyển dòng giữa các tài khoản sẽ không giải mã được. API không bao giờ trả khóa. Master key lấy từ `CustodialWallet__MasterKey` (base64 của 32 byte), hoặc ở Development tự tạo tại `.runtime/custodial-master.key` (đã gitignore). **Mất file này thì mọi ví đã tạo không ký được nữa, nên hãy sao lưu nó riêng, không commit.** Mức bảo vệ này đủ cho demo; hệ thống thật cần HSM/KMS. Ví lưu ký bị khóa ở Development và chain local vì ví nền tảng và ví import dùng mnemonic công khai của Hardhat.
 
@@ -69,7 +73,7 @@ Trước khi demo, xóa dữ liệu hoạt động của từng tài khoản tro
 
 Luồng giống một cổng thật, chỉ khác là người dùng tự chọn kết quả và **không có tiền thật nào được chuyển**:
 
-1. `POST /api/wallets/deposits` tạo yêu cầu `Pending` (10.000 ₫ đến 50.000.000 ₫, hết hạn sau 15 phút, tối đa 5 yêu cầu đang mở mỗi tài khoản). Tài khoản ví tự giữ phải liên kết ví trên mạng local trước. Gửi lại cùng `reference` không tạo yêu cầu thứ hai.
+1. `POST /api/wallets/deposits` tạo yêu cầu `Pending` (1.000 ₫ đến 500.000 ₫, hết hạn sau 15 phút, tối đa 5 yêu cầu đang mở mỗi tài khoản). Tài khoản ví tự giữ phải liên kết ví trên mạng local trước. Gửi lại cùng `reference` không tạo yêu cầu thứ hai.
 2. `POST /api/wallets/deposits/{id}/mock-payment` đóng vai trang thanh toán của cổng: ký kết quả `Succeeded` hoặc `Failed` rồi đưa vào đúng đường xử lý webhook. `POST .../cancel` hủy yêu cầu.
 3. `POST /api/payments/webhook` là đường duy nhất biến yêu cầu thành tiền. Webhook phải có chữ ký HMAC-SHA256 của `depositId|amountVnd|status|gatewayTransactionId|timestamp` và lệch giờ không quá 5 phút, nếu không sẽ bị từ chối với 401. Số tiền phải khớp yêu cầu. Thành công thì ví lưu ký được ghi một dòng `GatewayDeposit` vào sổ cái trong cùng transaction. Sau khi commit, cả hai loại ví đều được ví nền tảng (Hardhat #0) gửi ETH thật theo tỷ giá cố định.
 
@@ -79,9 +83,59 @@ Luồng giống một cổng thật, chỉ khác là người dùng tự chọn 
 
 **Bật và tắt:** `Payments__MockEnabled` đang bật trong `appsettings.Development.json`. API từ chối khởi động nếu bật ở môi trường khác Development, vì cổng này tạo số dư mà không có tiền vào. Khóa ký lấy từ `Payments__WebhookSecret` (base64, tối thiểu 32 byte); Development tự tạo `.runtime/payment-webhook.key` nếu chưa đặt. Thư mục này không được commit.
 
-**Khi chuyển sang VNPay hoặc MoMo sandbox:** thay `mock-payment` bằng bước chuyển hướng sang cổng, đổi cách kiểm tra chữ ký theo tài liệu của cổng và bỏ điều kiện chỉ chạy ở Development. Phần ghi sổ cái giữ nguyên.
+**Tiền thật:** dùng SePay (mục dưới). Hai cổng không bật cùng lúc.
 
 **Giới hạn tần suất:** các lệnh đọc số dư, ví, KYC và lịch sử nạp dùng giới hạn `orders` (240/phút); lệnh ghi dùng `wallet-kyc` (30/phút); webhook 120/phút theo IP.
+
+## Nạp tiền thật qua SePay
+
+Người dùng chuyển khoản từ app ngân hàng của mình. SePay theo dõi tài khoản nhận và gọi webhook về API qua ngrok; API chạy local, chỉ đường webhook được mở ra ngoài.
+
+1. `POST /api/wallets/deposits` (như trên) tạo yêu cầu với gateway `sepay` và một **mã nạp** riêng, ví dụ `SEK7M2QX9P` (tiền tố `Sepay:CodePrefix` + 8 ký tự, không có 0/O/1/I). Phản hồi có `payment`: ngân hàng, số tài khoản, chủ tài khoản, mã nạp và link QR VietQR đã điền sẵn số tiền và nội dung. Giao diện hiện QR, đếm ngược 15 phút và tự hỏi lại mỗi 3 giây.
+2. `POST /api/payments/sepay/webhook` nhận báo có. Chỉ chấp nhận đúng header `Authorization: Apikey <Sepay:ApiKey>` (so sánh thời gian cố định), sai thì 401. Mọi giao dịch đọc được đều lưu vào bảng `BankTransactions` và trả `{"success": true}`, kể cả khi không khớp, vì tiền đã thật sự vào tài khoản.
+3. Khớp tự động khi: là tiền vào, nội dung có đúng một mã nạp tồn tại (tìm cả khi ngân hàng chèn thêm chữ hoặc đổi hoa thường), yêu cầu còn `Pending`, chưa quá hạn quá `Sepay:LateMinutes` phút (mặc định 10) và **số tiền khớp chính xác**. Khi đó sổ cái được ghi có trong cùng transaction với dòng `BankTransactions`; ETH được `DepositPayoutWorker` gửi sau đó vài giây, nên webhook luôn trả lời nhanh.
+4. Không khớp (sai số tiền, thiếu mã, mã lạ, yêu cầu đã hủy hoặc hết hạn) thì giao dịch ở trạng thái `Unmatched` và hiện trong mục **Đối soát chuyển khoản** của trang Kế toán. Kế toán chọn ghi có số tiền thực nhận cho một tài khoản theo email (tạo yêu cầu `sepay-manual`), hoặc đóng lại kèm ghi chú sau khi đã hoàn tiền qua ngân hàng; Admin chỉ xem. API: `GET /api/accounting/bank-transactions?status=Unmatched`, `POST /api/accounting/bank-transactions/{id}/resolve`.
+
+**Không trả hai lần:** `SepayId` là unique và được khóa trong lúc xử lý, nên SePay gửi lại (tối đa 8 lần) hay gửi đồng thời chỉ tạo một dòng. Mỗi yêu cầu chỉ thành công một lần; khoản tiền thứ hai cùng mã sẽ thành `Unmatched`. Cổng giả lập không thể chốt yêu cầu `sepay`.
+
+**Cấu hình** (đặt trong `backend/StudentEscrow.API/appsettings.Local.json`, tệp này không được commit; mẫu ở `appsettings.Local.example.json`):
+
+- `Payments:MockEnabled` = `false`. API không khởi động nếu bật cả hai cổng, vì tiền giả lập có thể bị rút ra như tiền thật.
+- `Sepay:Enabled`, `ApiKey` (tối thiểu 16 ký tự, trùng với khóa đặt ở webhook trên SePay), `BankCode` (mã VietQR, ví dụ `MB`), `BankName`, `AccountNumber`, `AccountName`.
+- `Sepay:PublicHost` là domain ngrok. API thêm nó vào `AllowedHosts`; thiếu thì request từ ngrok bị trả 400.
+
+**Chạy khi demo:**
+
+1. Chạy backend như thường (`scripts/start-backend.ps1`).
+2. `.\scripts\start-ngrok.ps1 -Url <domain>.ngrok-free.app` (thêm `-Ngrok <đường dẫn ngrok.exe>` nếu ngrok chưa có trong PATH). Script dùng `scripts/ngrok-policy.yml`: ngrok trả 404 cho mọi đường khác `POST /api/payments/sepay/webhook`, nên trang đăng nhập và API quản trị không lộ ra Internet.
+3. Trên SePay, đặt webhook về `https://<domain>.ngrok-free.app/api/payments/sepay/webhook`, kiểu xác thực API Key, sự kiện tiền vào.
+4. Tạo yêu cầu nạp nhỏ (10.000 ₫) và chuyển khoản thật bằng QR.
+
+## Rút tiền và tài khoản Kế toán
+
+Tài khoản **Kế toán** là tài khoản duy nhất xử lý tiền thật: chuyển khoản cho yêu cầu rút và đối soát tiền về chưa khớp. Admin vẫn là Arbiter và chỉ **xem** các hàng chờ này. Kế toán được nhận diện bằng `Roles:AccountantEmail` (Development: `accountantAdmin@gmail.com`); đăng ký tài khoản đó một lần bằng ví lưu ký, `demo-run` giữ lại tài khoản. Kế toán không rút tiền về ngân hàng và không tham gia đơn hàng thông thường. Giao diện hỏi `GET /api/accounting/role` để mở tab **Kế toán**.
+
+**Người dùng ví lưu ký rút tiền** ở trang Tài khoản & ví (`POST /api/wallets/withdrawals`): số tiền từ 10.000 ₫ đến 5.000.000 ₫, tên ngân hàng, số tài khoản (6–20 chữ số), tên chủ tài khoản; cần KYC `VERIFIED`; tối đa 3 yêu cầu đang chờ.
+
+1. Tạo yêu cầu thì **trừ số dư ngay** (dòng sổ cái `Withdrawal`) trong cùng transaction, dưới khóa sổ cái của người dùng, nên rút đồng thời hay vừa rút vừa ký quỹ cũng không vượt số dư. Gửi lại cùng `reference` không trừ lần hai.
+2. Kế toán chuyển khoản bằng app ngân hàng của nền tảng, rồi nhập mã giao dịch: `POST /api/accounting/withdrawals/{id}/pay` → `Paid`.
+3. Hoặc từ chối kèm lý do (`/reject`), hoặc người dùng tự hủy khi còn `Pending` (`POST /api/wallets/withdrawals/{id}/cancel`): số tiền về lại số dư (dòng `WithdrawalReturn`). Thanh toán, từ chối và hủy cùng lúc thì chỉ một thao tác thành công.
+4. Không có ETH nào di chuyển khi rút: ví lưu ký giữ nguyên ETH, và `FundAsync` chỉ cấp thêm khi thiếu.
+
+**Người dùng ví MetaMask rút tiền** bằng cùng form và cùng endpoint, nhưng không có sổ cái để trừ: yêu cầu rút là một **đơn ký quỹ bán ETH cho Kế toán** (Buyer là người dùng, Seller là ví lưu ký của Kế toán, Arbiter là Arbiter được duyệt, thường là Admin). Số tiền theo bội số 100 ₫, cần đồng ý điều khoản giao dịch hiện hành; giao diện chỉ cho bán tối đa số dư ví trừ 0,01 ETH để trả gas.
+
+1. Tạo yêu cầu thì API lưu dòng `WithdrawalRequests` kèm `DraftId` và một bản nháp đơn (`OrderDraft.IsWithdrawal`). Hạn chuyển khoản và hạn xác nhận đều là **15 phút** (`WithdrawalLimits.WalletWindowSeconds`), tính theo thời gian chain.
+2. Người dùng ký `createOrder` trong MetaMask; giao diện gọi `POST /api/wallets/withdrawals/{id}/accept` để khóa của Kế toán ký `acceptOrder`.
+3. Người dùng ký `deposit` để khóa ETH vào contract.
+4. Kế toán chuyển khoản rồi nhập mã giao dịch ở hàng chờ rút như ví lưu ký; chỉ nhập được khi ETH đã khóa (`WITHDRAWAL_NOT_FUNDED`). Backend ký `markDelivered` với hash SHA-256 của mã giao dịch, nên người dùng đối chiếu được trên chain.
+5. Người dùng ký `confirmReceipt`: ETH về ví Kế toán (99%, phí 1% về nền tảng). Chưa nhận được tiền thì mở tranh chấp; Admin phân xử ở trang Đơn hàng (đơn rút chỉ hiện ở đó cho Arbiter). Người dùng không xác nhận trong hạn thì Kế toán bấm **Nhận ETH sau hạn**.
+6. Kế toán không chuyển trong hạn thì người dùng ký `refundIfExpired` lấy lại ETH. Kế toán từ chối trước khi ETH khóa thì backend hủy đơn trên chain. Dòng rút tự chuyển sang `Cancelled` khi đơn bị hủy hoặc hoàn trên chain.
+
+Đơn rút không hiện trong danh sách đơn của người dùng, không tính vào Thống kê và không chấm điểm rủi ro. Gas đo được trên Hardhat local cho 3 lần ký là khoảng 0,0004 ETH (≈ 4 ₫).
+
+**Đối soát** (`GET /api/accounting/reconciliation`, Kế toán và Admin xem được): *tiền ngân hàng đang giữ* = tiền vào qua SePay − phần bán ETH cho ví MetaMask − đã chuyển cho người rút; *nợ người dùng* = số dư sổ cái + đang ký quỹ + rút đang chờ. Chênh lệch giữa hai số phải bằng ghi có không qua ngân hàng (Admin, cổng giả lập; tính âm) cộng phần rời sổ cái qua đơn (phí 1%, tiền trả cho ví MetaMask). Rút bằng ví MetaMask và số dư của Kế toán (ETH đã mua) hiện riêng, không tính vào hai vế vì không ai bị nợ. Dòng **Chưa giải thích được** phải là 0; khác 0 nghĩa là có lỗi hoặc có giao dịch xử lý ngoài app. Tiền về còn `Unmatched` hiện riêng, chưa tính vào bảng.
+
+`npm run smoke:withdrawal` (trong `blockchain/`) kiểm tra luồng này qua HTTP với API đang chạy cổng giả lập; tự đăng ký tài khoản Kế toán nếu chưa có. `npm run smoke:wallet-withdrawal` chạy luồng MetaMask trên chain thật (một vòng đủ, từ chối trước khi khóa ETH, hủy, quá hạn lấy lại ETH); cần chain mới không chạy `demo:seed` và database tạm, vì smoke liên kết ví Hardhat #0 và #7.
 
 ## Thỏa thuận giao dịch: Seller chấp nhận, Arbiter do nền tảng quản lý
 
@@ -97,11 +151,25 @@ Luồng giống một cổng thật, chỉ khác là người dùng tự chọn 
 
 **Sau khi cập nhật:** contract đã đổi nên phải deploy lại, rồi Admin xác minh lại ví và thêm ít nhất một Arbiter. Nếu chưa có Arbiter, form tạo đơn sẽ báo và không cho lưu.
 
+## Sàn giao dịch: đăng yêu cầu và đề xuất
+
+Ngoài cách tạo đơn trực tiếp bằng email Seller, Buyer có thể đăng yêu cầu ở tab **Sàn** (tiêu đề, mô tả, tiêu chí nghiệm thu, loại sản phẩm, ngân sách tham khảo, thời gian giao và nghiệm thu). Seller có KYC `VERIFIED` gửi đề xuất gồm giá, thời gian và lời nhắn; được sửa hoặc rút khi chưa được chọn. Tab **Công việc** liệt kê yêu cầu mình đăng và đề xuất mình gửi.
+
+- Chỉ Buyer và Seller gửi đề xuất thấy giá, thời gian, lời nhắn; Seller khác chỉ thấy số lượng đề xuất.
+- Giá và ngân sách từ 1.000 ₫ đến 10.000.000 ₫, bội số của 100 ₫. Ngân sách chỉ để tham khảo: đề xuất vượt ngân sách được đánh dấu, không bị chặn.
+- Thời gian tính theo ngày. `Jobs:AllowMinutes = true` (Development) cho chọn thêm đơn vị phút để thử. Yêu cầu nhận đề xuất trong `Jobs:OpenMinutes` (mặc định 7 ngày, Development 30 phút), hết hạn thì tự đóng ở lần đọc kế tiếp.
+- Buyer chọn một đề xuất sau khi đồng ý điều khoản hiện hành: hệ thống tạo bản nháp đơn với giá và thời gian của đề xuất, Arbiter là Arbiter được duyệt (Admin), hạn giao tính từ lúc chọn theo thời gian chain. Các đề xuất khác chuyển sang "Không được chọn". Nếu Seller vừa sửa đề xuất, API trả `OFFER_CHANGED` để Buyer xem lại. Từ đây dùng nguyên luồng ký quỹ.
+- Admin (Arbiter) và Kế toán không đăng yêu cầu, không gửi đề xuất, và không có tab Sàn, Công việc, Ví.
+- API: `/api/jobs` (tìm kiếm, `mine`, `offers`, `settings`, `{id}`, `{id}/close`, `PUT {id}/offer`, `{id}/offer/withdraw`, `{id}/offers/{offerId}/accept`). Bảng `JobPost`, `JobOffer` (migration `JobPosts`); `demo-run` xóa cả hai.
+
+Giao diện người dùng: **Sàn**, **Công việc**, **Đơn hàng**, **Ví** (nạp, rút, lịch sử số dư, tách khỏi Tài khoản), **Blockchain**, **Tài khoản** (hồ sơ, KYC, ví liên kết). Trang đơn chia ba vùng: tiến trình ở trên; việc cần làm, file và thỏa thuận bên trái; trò chuyện bên phải. Trên điện thoại, trò chuyện là một khung riêng chuyển bằng nút "Đơn hàng / Trò chuyện".
+
 ## Quy chuẩn demo đã chốt
 
 Người dùng đã chốt phạm vi: **ETH test + thuê thiết kế/lập trình landing page tĩnh**, thanh toán một lần. Chưa tạo token riêng. Đơn phải ghi rõ nội dung, tiêu chí nghiệm thu, số tiền, hạn giao, khoảng phản hồi và các bên trước khi tạo on-chain.
 
-- Bàn giao chính: **một ZIP tối đa 50 MB** chứa HTML/CSS/JavaScript, tài nguyên cần thiết và README; không kèm node_modules, .git hoặc cache. Bản demo mẫu có các mục giới thiệu, dịch vụ, bảng giá và liên hệ, hiển thị được trên desktop/mobile; không bao gồm backend, database hoặc hosting trong sản phẩm thuê.
+- Loại sản phẩm (từ điều khoản `2026-11-v3`): Buyer chọn khi tạo đơn hoặc đăng yêu cầu, và lựa chọn nằm trong điều khoản được băm. **Mã nguồn** là một `.zip` tối đa 50 MB; **tài liệu** là một `.pdf`, `.docx` hoặc `.pptx` tối đa 20 MB. Server kiểm tra nội dung khớp đuôi file và từ chối Word/PowerPoint có macro. Trước khi tải mã nguồn, Buyer phải tích ô xác nhận nền tảng không kiểm tra an toàn của code. Đơn tạo trước khi có lựa chọn này được coi là mã nguồn.
+- Mẫu demo cho mã nguồn: **một ZIP tối đa 50 MB** chứa HTML/CSS/JavaScript, tài nguyên cần thiết và README; không kèm node_modules, .git hoặc cache. Bản demo mẫu có các mục giới thiệu, dịch vụ, bảng giá và liên hệ, hiển thị được trên desktop/mobile; không bao gồm backend, database hoặc hosting trong sản phẩm thuê.
 - Bằng chứng: **PNG/JPG/JPEG/PDF, tối đa 5 MB/file, 5 file/đơn**; tổng sản phẩm và bằng chứng tối đa **75 MB/đơn**. Quy ước MB = 1.000.000 byte; giới hạn áp dụng cho nội dung file, không tính multipart overhead.
 - File lưu ngoài blockchain, truy cập theo quyền của đơn. Blockchain chỉ lưu SHA-256 của byte file bàn giao. Phiên bản đã gắn với Delivered không được ghi đè. Server không tự giải nén hoặc chạy sản phẩm upload; Buyer/Arbiter nghiệm thu theo điều khoản, không theo việc upload thành công.
 - **API phần 04 đã áp dụng giới hạn upload và quyền theo đơn.** `smoke:api` upload ZIP thật; `smoke:local` vẫn dùng hash fixture để kiểm tra contract độc lập. Contract nhận bytes32 hash, không tự kiểm tra định dạng/dung lượng file.

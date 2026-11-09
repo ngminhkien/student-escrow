@@ -8,7 +8,7 @@ const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
 const password = "DemoPassword123!";
 const adminEmail = process.env.ESCROW_ADMIN_EMAIL ?? "custody.admin@example.test";
-const VND = 10_000_000_000n;
+const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 const zip = Buffer.from("UEsDBBQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAaW5kZXguaHRtbDwhZG9jdHlwZSBodG1sPjxoMT5TdHVkZW50RXNjcm93IGRlbW88L2gxPlBLAQIUABQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsFBgAAAAABAAEAOAAAAFIAAAAAAA==", "base64");
 
 async function request(path: string, token?: string, method = "GET", body?: unknown, expected = 200): Promise<any> {
@@ -33,7 +33,7 @@ try {
   }
   const [buyer, seller, arbiter, outsider] = [await register("buyer"), await register("seller"), await register("arbiter"), await register("outsider")];
   for (const actor of [buyer, seller]) await request("/admin/wallets/verification", admin, "POST", { address: actor.address, verified: true });
-  await request("/admin/wallets/credits", admin, "POST", { address: buyer.address, amountVnd: 90_000_000, reference: randomUUID(), note: "Risk smoke" });
+  await request("/admin/wallets/credits", admin, "POST", { address: buyer.address, amountVnd: 9_000, reference: randomUUID(), note: "Risk smoke" });
   await request("/admin/arbiters", admin, "POST", { address: arbiter.address, approved: true });
   for (let i = 0; ; i++) {
     if ((await request("/orders/arbiters", buyer.token)).some((row: any) => row.address.toLowerCase() === arbiter.address.toLowerCase())) break;
@@ -65,12 +65,12 @@ try {
     return id;
   }
   async function resolved(sellerShareBps: number, category?: string) {
-    const id = await funded(1_000_000n, category);
+    const id = await funded(100n, category);
     await act(id, buyer.token, "dispute"); await reach(id, "Disputed");
     await act(id, arbiter.token, "resolve", sellerShareBps); await reach(id, "Resolved");
   }
   async function completed(category?: string) {
-    const id = await funded(1_000_000n, category);
+    const id = await funded(100n, category);
     const form = new FormData();
     form.append("kind", "product");
     form.append("file", new File([zip], "product.zip", { type: "application/zip" }));
@@ -80,7 +80,7 @@ try {
   }
 
   // A brand-new Seller: the score must say so instead of treating no history as safe.
-  const first = await draft(1_000_000n, "design");
+  const first = await draft(100n, "design");
   const fresh = await request(`/orders/${first}/risk`, admin);
   assert.ok(Number.isInteger(fresh.score) && fresh.score >= 0 && fresh.score <= 100);
   assert.equal(fresh.scoringSource, "ml", "The API must have loaded the trained model");
@@ -100,7 +100,7 @@ try {
 
   // An off-list category is rejected, and the category stays out of the hashed terms.
   const refused = await request("/orders", buyer.token, "POST", { sellerEmail: seller.email, arbiter: arbiter.address, acceptedTermsVersion: terms.version, category: "weapons",
-    description: "x", acceptanceCriteria: "x", amountWei: (1000n * VND).toString(), deliveryDeadline: Math.floor(Date.now() / 1000) + 7200, reviewWindow: 300 }, 400);
+    description: "x", acceptanceCriteria: "x", amountWei: (1n * VND).toString(), deliveryDeadline: Math.floor(Date.now() / 1000) + 7200, reviewWindow: 300 }, 400);
   assert.equal(refused.code, "INVALID_CATEGORY");
   const labelled = await request(`/orders/${first}`, buyer.token);
   assert.equal(labelled.draft.category, "design");
@@ -113,10 +113,10 @@ try {
   await completed("programming");
   await resolved(7000, "documents");
   for (let i = 0; i < 3; i++) await resolved(0);
-  await funded(1_000_000n, "other");
+  await funded(100n, "other");
 
   // Six funded orders, four disputed and three refunded in full, then a much larger order.
-  const large = await draft(20_000_000n);
+  const large = await draft(2_000n);
   const flagged = await request(`/orders/${large}/risk`, admin);
   const joined = flagged.reasons.join(" | ");
   assert.ok(joined.includes("tranh chấp"), joined);

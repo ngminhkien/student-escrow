@@ -70,7 +70,7 @@ async function fixture(page: Page, options: Options = {}) {
     const path = new URL(route.request().url()).pathname;
     return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
       : path.endsWith("/wallets/me") ? { linked: true, address: wallet, chainId: 31337 }
-      : path.endsWith("/admin/accounts") ? { accounts: [{ userId: "u", email: "buyer@example.test", fullName: "Buyer", address: other, custodial: true, balanceWei: options.ledgerWei ?? "500000000000000000", balanceVnd: "50000000", chainBalanceWei: "0", kycStatus: "VERIFIED", verifiedOnChain: true, approvedArbiter: false }], ledgerTotalWei: "0", ledgerTotalVnd: "0", treasuryWei: "0", contractWei: "0" }
+      : path.endsWith("/admin/accounts") ? { accounts: [{ userId: "u", email: "buyer@example.test", fullName: "Buyer", address: other, custodial: true, balanceWei: options.ledgerWei ?? "500000000000000000", balanceVnd: "5000", chainBalanceWei: "0", kycStatus: "VERIFIED", verifiedOnChain: true, approvedArbiter: false }], ledgerTotalWei: "0", ledgerTotalVnd: "0", treasuryWei: "0", contractWei: "0" }
       : path.endsWith("/admin/chain-orders") ? [{ orderId: "7", state: options.sqlState ?? "Funded", amountWei: "1000000000000000" }]
       : path.endsWith("/kyc/me") ? { status: "NOT_SUBMITTED", isMock: true }
       : [] });
@@ -85,8 +85,8 @@ test("transactions are listed as receipts in plain words, with no balance strip"
   await open(page);
   await expect(page.getByTestId("chain-head")).toHaveText("3");
   const list = page.getByRole("region", { name: "Biên lai giao dịch" });
-  await expect(list.getByRole("row", { name: /Ký quỹ · Đơn #7/ })).toContainText("100.000 ₫");
-  await expect(list.getByRole("row", { name: /Chuyển ETH/ })).toContainText("1.000.000 ₫");
+  await expect(list.getByRole("row", { name: /Ký quỹ · Đơn #7/ })).toContainText(" 10 ₫");
+  await expect(list.getByRole("row", { name: /Chuyển ETH/ })).toContainText("100 ₫");
   await expect(list.getByRole("row", { name: /Phân xử tranh chấp · Đơn #7/ })).toContainText("Thành công");
   await expect(page.getByRole("region", { name: "Số dư tài khoản" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Ví thanh toán" })).toHaveCount(0);
@@ -102,7 +102,7 @@ test("a receipt shows what moved, gives a shareable link and copies each value",
   await expect(page).toHaveURL(new RegExp(`\\?tx=${settleHash}`));
   const bill = page.getByRole("article", { name: "Biên lai giao dịch" });
   await expect(bill.getByRole("heading")).toHaveText("Phân xử tranh chấp · Đơn #7");
-  await expect(bill.getByTestId("receipt-amount")).toHaveText("100.000 ₫");
+  await expect(bill.getByTestId("receipt-amount")).toHaveText("10 ₫");
   await expect(bill).toContainText("Buyer được hoàn");
   await expect(bill).toContainText("Seller nhận");
   await expect(bill).toContainText("Phí nền tảng");
@@ -129,7 +129,7 @@ test("the link opens the receipt with no account, read-only", async ({ page }) =
   await page.goto(`/?tx=${depositHash}`);
   const bill = page.getByRole("article", { name: "Biên lai giao dịch" });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ký quỹ · Đơn #7");
-  await expect(bill.getByTestId("receipt-amount")).toHaveText("100.000 ₫");
+  await expect(bill.getByTestId("receipt-amount")).toHaveText("10 ₫");
   await expect(page.getByLabel("Mật khẩu")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Xác nhận nghiệm thu" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Danh sách biên lai" })).toHaveCount(0);

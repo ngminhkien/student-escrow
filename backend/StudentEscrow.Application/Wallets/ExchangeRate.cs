@@ -6,9 +6,10 @@ namespace StudentEscrow.Application.Wallets;
 // frontend/src/domain/money.ts repeats these values; tests/rules.unit.ts fails if the two sides differ.
 public static class ExchangeRate
 {
-    public const long VndPerEth = 100_000_000;
-    public const long WeiPerVnd = 10_000_000_000;
-    public const long MaxCreditVnd = 10_000_000_000;
+    public const long VndPerEth = 10_000;
+    public const long WeiPerVnd = 100_000_000_000_000;
+    // 1,000 ETH: well under the 10,000 ETH a Hardhat account starts with, so the platform wallet can always pay it out.
+    public const long MaxCreditVnd = 10_000_000;
 
     public static decimal VndToWei(long vnd) => vnd * (decimal)WeiPerVnd;
     public static string WeiToVnd(decimal wei) =>

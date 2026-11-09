@@ -23,7 +23,7 @@ public sealed class DepositRequest
 {
     private DepositRequest() { }
 
-    public DepositRequest(Guid id, Guid userId, long amountVnd, Guid reference, string gateway, DateTimeOffset createdAt, DateTimeOffset expiresAt, string? payoutAddress = null, bool creditsLedger = true)
+    public DepositRequest(Guid id, Guid userId, long amountVnd, Guid reference, string gateway, DateTimeOffset createdAt, DateTimeOffset expiresAt, string? payoutAddress = null, bool creditsLedger = true, string? paymentCode = null)
     {
         Id = id;
         UserId = userId;
@@ -35,6 +35,7 @@ public sealed class DepositRequest
         ExpiresAt = expiresAt;
         PayoutAddress = payoutAddress;
         CreditsLedger = creditsLedger;
+        PaymentCode = paymentCode;
     }
 
     public Guid Id { get; private set; }
@@ -51,6 +52,8 @@ public sealed class DepositRequest
     public string? PayoutAddress { get; private set; }
     public string? PayoutStatus { get; private set; }
     public string? PayoutTransactionHash { get; private set; }
+    // What the user writes in a bank transfer so the incoming money can be tied to this request. Only set for bank gateways.
+    public string? PaymentCode { get; private set; }
 
     // A Pending row past its deadline stays Pending in SQL until something touches it, so readers ask this instead.
     public string StatusAt(DateTimeOffset now) => Status == DepositStatus.Pending && now > ExpiresAt ? DepositStatus.Expired : Status;

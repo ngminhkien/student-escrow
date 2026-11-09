@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { formatEther, formatUnits } from "ethers";
 import { rpc } from "../infrastructure/wallet/useWallet";
+import { pollWhileVisible } from "../shared/pollWhileVisible";
 
 export function useWalletFunds(account: string, enabled: boolean, revision: number) {
   const [value, setValue] = useState<{ account: string; balance: string; gasPrice: string; error: string } | null>(null);
   useEffect(() => {
     if (!account || !enabled) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
         const [balance, gasPrice] = await Promise.all([rpc.getBalance(account, "pending"), rpc.send("eth_gasPrice", [])]);
@@ -15,10 +15,9 @@ export function useWalletFunds(account: string, enabled: boolean, revision: numb
       } catch {
         if (active) setValue({ account, balance: "—", gasPrice: "—", error: "Chưa đọc được số dư và giá gas. Kiểm tra kết nối mạng local." });
       }
-      if (active) timer = setTimeout(() => void refresh(), 15000);
     }
-    void refresh();
-    return () => { active = false; clearTimeout(timer); };
+    const stop = pollWhileVisible(refresh, 15000);
+    return () => { active = false; stop(); };
   }, [account, enabled, revision]);
   return enabled && value?.account === account ? value : null;
 }

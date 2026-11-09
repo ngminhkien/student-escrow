@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using StudentEscrow.Domain.Kyc;
@@ -6,6 +7,7 @@ using StudentEscrow.Domain.Orders;
 using StudentEscrow.Domain.Users;
 using StudentEscrow.Domain.Wallets;
 using StudentEscrow.Infrastructure.Demo;
+using StudentEscrow.Infrastructure.Orders;
 using StudentEscrow.Infrastructure.Persistence;
 using Xunit;
 
@@ -37,6 +39,12 @@ public sealed class DemoResetTests
         return id;
     }
 
+    private static ChainEvent Verification(Guid deployment, long block, string address, bool verified) => new()
+    {
+        DeploymentId = deployment, TransactionHash = "0xv" + block, BlockNumber = block, BlockHash = "0x2", Name = EscrowProjector.WalletVerificationEvent,
+        Payload = JsonSerializer.Serialize(new RpcLog(block, "0x2", "0xv" + block, 0, "0x0", ["0xsig", "0x" + new string('0', 24) + address[2..]], "0x" + new string('0', 63) + (verified ? "1" : "0"), false))
+    };
+
     [SqlFact]
     public async Task ChainHistoryGoesWhileAccountsWalletsAndKycStay()
     {
@@ -49,8 +57,12 @@ public sealed class DemoResetTests
             var user = await AddUser(db, verified, "VERIFIED");
             await AddUser(db, "0x" + new string('b', 40), "REJECTED");
             await AddUser(db, "0x" + new string('c', 40), null);
+            var adminVerified = "0x" + new string('d', 40);
+            var revoked = "0x" + new string('e', 40);
+            await AddUser(db, revoked, "VERIFIED");
             var now = DateTimeOffset.UtcNow;
             var deployment = Guid.NewGuid();
+            db.AddRange(Verification(deployment, 5, adminVerified, true), Verification(deployment, 6, revoked, true), Verification(deployment, 7, revoked, false));
             var account = new LedgerAccount(user, now);
             account.Apply(500m, now);
             var draftId = Guid.NewGuid();
@@ -71,11 +83,11 @@ public sealed class DemoResetTests
             var result = await DemoReset.RunAsync(db, default);
 
             Assert.Equal(DatabaseName + "_before_demo_run.bak", result.BackupFile);
-            Assert.Equal([verified], result.KycVerifiedWallets);
+            Assert.Equal([verified, adminVerified], result.VerifiedWallets);
             await using var check = Database();
-            Assert.Equal(3, await check.Users.CountAsync());
-            Assert.Equal(3, await check.WalletLinks.CountAsync());
-            Assert.Equal(2, await check.KycSubmissions.CountAsync());
+            Assert.Equal(4, await check.Users.CountAsync());
+            Assert.Equal(4, await check.WalletLinks.CountAsync());
+            Assert.Equal(3, await check.KycSubmissions.CountAsync());
             Assert.Equal(0m, (await check.LedgerAccounts.SingleAsync(item => item.UserId == user)).BalanceWei);
             Assert.False(await check.LedgerEntries.AnyAsync());
             Assert.False(await check.DepositRequests.AnyAsync());

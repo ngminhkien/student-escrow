@@ -16,10 +16,13 @@ public sealed class StudentEscrowDbContext(DbContextOptions<StudentEscrowDbConte
     public DbSet<LedgerAccount> LedgerAccounts => Set<LedgerAccount>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<DepositRequest> DepositRequests => Set<DepositRequest>();
+    public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
+    public DbSet<WithdrawalRequest> WithdrawalRequests => Set<WithdrawalRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         StudentEscrow.Infrastructure.Orders.EscrowModel.Configure(modelBuilder);
+        StudentEscrow.Infrastructure.Jobs.JobModel.Configure(modelBuilder);
         var user = modelBuilder.Entity<User>();
         user.ToTable("Users");
         user.HasKey(entity => entity.Id);
@@ -90,6 +93,41 @@ public sealed class StudentEscrowDbContext(DbContextOptions<StudentEscrowDbConte
         // One payment at the gateway can settle only one request.
         deposit.HasIndex(item => new { item.Gateway, item.GatewayTransactionId }).IsUnique().HasFilter("[GatewayTransactionId] IS NOT NULL");
         deposit.HasOne<User>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Restrict);
+        deposit.Property(item => item.PaymentCode).HasMaxLength(16);
+        deposit.HasIndex(item => item.PaymentCode).IsUnique().HasFilter("[PaymentCode] IS NOT NULL");
+
+        var bank = modelBuilder.Entity<BankTransaction>();
+        bank.ToTable("BankTransactions");
+        bank.HasKey(item => item.Id);
+        bank.HasIndex(item => item.SepayId).IsUnique();
+        bank.HasIndex(item => new { item.Status, item.ReceivedAt });
+        bank.Property(item => item.Gateway).HasMaxLength(64);
+        bank.Property(item => item.AccountNumber).HasMaxLength(64);
+        bank.Property(item => item.TransactionDate).HasMaxLength(32);
+        bank.Property(item => item.TransferType).HasMaxLength(8);
+        bank.Property(item => item.Amount).HasPrecision(20, 2);
+        bank.Property(item => item.Code).HasMaxLength(64);
+        bank.Property(item => item.Content).HasMaxLength(1000);
+        bank.Property(item => item.ReferenceCode).HasMaxLength(64);
+        bank.Property(item => item.Status).HasMaxLength(16);
+        bank.Property(item => item.Reason).HasMaxLength(200);
+        bank.Property(item => item.Note).HasMaxLength(500);
+        bank.HasOne<DepositRequest>().WithMany().HasForeignKey(item => item.DepositRequestId).OnDelete(DeleteBehavior.Restrict);
+
+        var withdrawal = modelBuilder.Entity<WithdrawalRequest>();
+        withdrawal.ToTable("WithdrawalRequests");
+        withdrawal.HasKey(item => item.Id);
+        withdrawal.Property(item => item.BankName).HasMaxLength(100).IsRequired();
+        withdrawal.Property(item => item.AccountNumber).HasMaxLength(20).IsRequired();
+        withdrawal.Property(item => item.AccountName).HasMaxLength(100).IsRequired();
+        withdrawal.Property(item => item.Status).HasMaxLength(16).IsRequired();
+        withdrawal.Property(item => item.BankReference).HasMaxLength(64);
+        withdrawal.Property(item => item.Reason).HasMaxLength(500);
+        withdrawal.HasIndex(item => new { item.UserId, item.Reference }).IsUnique();
+        withdrawal.HasIndex(item => new { item.Status, item.CreatedAt });
+        withdrawal.HasIndex(item => item.DraftId).IsUnique().HasFilter("[DraftId] IS NOT NULL");
+        withdrawal.HasOne<StudentEscrow.Domain.Orders.OrderDraft>().WithMany().HasForeignKey(item => item.DraftId).OnDelete(DeleteBehavior.Restrict);
+        withdrawal.HasOne<User>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Restrict);
 
         var entry = modelBuilder.Entity<LedgerEntry>();
         entry.ToTable("LedgerEntries");

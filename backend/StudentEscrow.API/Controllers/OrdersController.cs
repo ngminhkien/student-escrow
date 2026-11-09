@@ -3,18 +3,23 @@ using Microsoft.AspNetCore.RateLimiting;
 using StudentEscrow.API.Common;
 using StudentEscrow.Application.Orders;
 using StudentEscrow.Application.Risk;
+using StudentEscrow.Application.Common;
 using StudentEscrow.Infrastructure.Orders;
+using StudentEscrow.Infrastructure.Payments;
 using StudentEscrow.Infrastructure.Risk;
 
 namespace StudentEscrow.API.Controllers;
 
 [Route("api/orders")]
 [EnableRateLimiting("orders")]
-public sealed class OrdersController(IOrderService orders, CustodialChainService custody, RiskService risk) : AuthenticatedController
+public sealed class OrdersController(IOrderService orders, CustodialChainService custody, RiskService risk, AccountingAccess accounting) : AuthenticatedController
 {
     [HttpPost]
     public async Task<IActionResult> Create(CreateDraftRequest request, CancellationToken ct)
     {
+        // The Accountant holds platform money, so it only ever appears in withdrawal orders, never in ordinary ones.
+        if (accounting.IsAccountantEmail(request.SellerEmail) || await accounting.IsAccountantAsync(CurrentUserId, ct))
+            throw new ApplicationError("ACCOUNTANT_NOT_ALLOWED", "Tài khoản Kế toán không tham gia đơn hàng thông thường.", 403);
         var result = await orders.CreateAsync(CurrentUserId, request, ct);
         return CreatedAtAction(nameof(Get), new { id = result.Draft.Id }, result);
     }

@@ -17,6 +17,7 @@ public static class EscrowModel
         draft.Property(x => x.Description).HasMaxLength(4000);
         draft.Property(x => x.AcceptanceCriteria).HasMaxLength(4000);
         draft.Property(x => x.StandardTermsVersion).HasMaxLength(32);
+        draft.Property(x => x.ProductType).HasMaxLength(16);
         draft.Property(x => x.Category).HasMaxLength(32);
         var risk = model.Entity<RiskAssessment>();
         risk.HasKey(x => x.Id);

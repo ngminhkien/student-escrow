@@ -9,6 +9,7 @@ namespace StudentEscrow.Infrastructure.Orders;
 public static class EscrowProjector
 {
     public const string ArbiterEvent = "ArbiterApprovalUpdated";
+    public const string WalletVerificationEvent = "WalletVerificationUpdated";
     private static readonly (string Name, string Signature, int Topics, int Words)[] Events =
     [
         ("OrderCreated", "OrderCreated(uint256,bytes32,address,address,address,uint256,uint256,bytes32,uint256,uint256)", 4, 7),
@@ -20,7 +21,7 @@ public static class EscrowProjector
         ("Released", "Released(uint256,uint256,uint256,uint256)", 2, 3),
         ("Resolved", "Resolved(uint256,uint256,uint256,uint256,uint256)", 2, 4),
         ("Refunded", "Refunded(uint256,uint256)", 2, 1),
-        ("WalletVerificationUpdated", "WalletVerificationUpdated(address,bool)", 2, 1),
+        (WalletVerificationEvent, "WalletVerificationUpdated(address,bool)", 2, 1),
         (ArbiterEvent, "ArbiterApprovalUpdated(address,bool)", 2, 1)
     ];
     public static string Topic(string signature) => "0x" + Sha3Keccack.Current.CalculateHash(signature);
@@ -44,6 +45,8 @@ public static class EscrowProjector
         var log = JsonSerializer.Deserialize<RpcLog>(ev.Payload)!;
         return ("0x" + log.Topics[1][26..].ToLowerInvariant(), Integer(log.Data) != "0");
     }
+    // Same shape as the Arbiter event: the address in a topic and a bool in the data.
+    public static (string Address, bool Verified) WalletVerificationChange(ChainEvent ev) => ArbiterChange(ev);
     public static ChainOrder Apply(ChainEvent ev, ChainOrder? order)
     {
         var log = JsonSerializer.Deserialize<RpcLog>(ev.Payload)!;

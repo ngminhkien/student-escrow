@@ -125,6 +125,8 @@ test("mocked Seller uploads ZIP, confirms via wallet; Buyer downloads and accept
   const download = page.waitForEvent("download");
   await expect(page.getByRole("button", { name: "Mở tranh chấp", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Hoàn tiền do quá hạn giao", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Tải landing-page.zip", exact: true })).toBeDisabled();
+  await page.getByLabel("Nền tảng không kiểm tra an toàn của mã nguồn", { exact: false }).check();
   await page.getByRole("button", { name: "Tải landing-page.zip", exact: true }).click();
   expect((await download).suggestedFilename()).toBe(product.fileName);
   await expect(page.getByRole("button", { name: "Xác nhận đã gửi code", exact: true })).toHaveCount(0);
@@ -169,7 +171,7 @@ for (const [stage, reason] of [["Draft", "Buyer chưa tạo đơn"], ["Created",
     await setup(page, stage);
     await expect(page.getByRole("button", { name: "Xác nhận đã gửi code", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Mở tranh chấp", exact: true })).toBeDisabled();
-    await expect(page.getByRole("region", { name: "Xác nhận bàn giao mã nguồn", exact: true })).toContainText(reason);
+    await expect(page.getByRole("region", { name: "Xác nhận bàn giao sản phẩm", exact: true })).toContainText(reason);
     expect(await page.evaluate(() => (window as any).__delivery.sends.length)).toBe(0);
   });
 }

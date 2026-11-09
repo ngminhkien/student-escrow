@@ -22,6 +22,10 @@ import { useWalletSession } from "./useWalletSession";
 import { useWalletFunds } from "./useWalletFunds";
 import { useWalletAccount } from "./useWalletAccount";
 import WalletNotice from "./WalletNotice";
+import { useAccountingRole } from "./useAccountingRole";
+import AccountingPage from "../features/accounting/AccountingPage";
+import WalletPage from "../features/account/WalletPage";
+import { MarketPage, WorkPage } from "../features/jobs/JobPages";
 function readTransactions(): TxRecord[] {
   try { const value: unknown = JSON.parse(sessionStorage.getItem("escrow.transactions") ?? "[]"); return Array.isArray(value) ? value.filter((t): t is TxRecord => !!t && typeof t.hash === "string" && typeof t.address === "string" && typeof t.deploymentId === "string" && typeof t.status === "string" && typeof t.label === "string").slice(0, 30) : []; } catch { return []; }
 }
@@ -34,7 +38,15 @@ export default function App() {
   const linked = linkedState?.token === session?.accessToken ? linkedState?.value ?? null : null;
   const admin = isAdminAccount(session);
   const [selectedTab, setTab] = useState<WorkspaceTab>(receipt ? "chain" : session ? admin ? "admin" : "orders" : "account");
-  const tab = !session ? "account" : (selectedTab === "admin" || selectedTab === "analytics") && !admin ? "orders" : selectedTab;
+  const role = useAccountingRole(session?.accessToken ?? "");
+  const accountant = !!role?.accountant;
+  // The Accountant handles money only and never takes part in orders; everyone else sees no accounting tab unless they are the Admin.
+  const tab = !session ? "account"
+    : (selectedTab === "admin" || selectedTab === "analytics") && !admin ? accountant ? "accounting" : "orders"
+    : selectedTab === "accounting" && !admin && !accountant ? "orders"
+    : ["orders", "market", "jobs", "wallet"].includes(selectedTab) && accountant ? "accounting"
+    // The Admin is the Arbiter, which may not be a party, so it has no marketplace or wallet tabs.
+    : ["market", "jobs", "wallet"].includes(selectedTab) && admin ? "orders" : selectedTab;
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -117,7 +129,16 @@ export default function App() {
     }
     setTab(next);
   }
-  return <AppShell session={session} logout={() => changeSession(null)} tab={tab} setTab={navigateTab} wallet={wallet} network={network} busy={working} checking={walletSession.checking} matched={matched} expectedAddress={linked?.address ?? null} synchronize={walletSession.synchronize} funds={funds} custodial={custodial} ledger={ledger}>
+  // From a request to the order it became.
+  function openOrder(id: string) {
+    closeReceipt();
+    const url = new URL(location.href);
+    url.searchParams.delete("create"); url.searchParams.set("order", id);
+    history.pushState(null, "", url.pathname + url.search + url.hash);
+    setTab("orders");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+  return <AppShell session={session} logout={() => changeSession(null)} tab={tab} setTab={navigateTab} wallet={wallet} network={network} busy={working} checking={walletSession.checking} matched={matched} expectedAddress={linked?.address ?? null} synchronize={walletSession.synchronize} funds={funds} custodial={custodial} ledger={ledger} accountant={accountant}>
     {session && tab !== "chain" && <WalletNotice linked={linked} account={wallet.account} chainId={wallet.chainId} available={wallet.available} checking={walletSession.checking} ready={walletReady} />}
     {session && tab !== "chain" && walletSession.error && <p className="banner" role="alert">{walletSession.error}</p>}
     {session && tab !== "chain" && linked && !linked.linked && <div id="wallet-access-warning" className="banner onboarding-banner" role="alert"><div><strong>Hoàn tất thiết lập tài khoản</strong><p>Tài khoản chưa liên kết ví. Các nút chức năng đang bị khóa. Kết nối và ký liên kết ví một lần để bắt đầu sử dụng.</p></div><button className="secondary" onClick={() => setTab("account")}>Thiết lập ví</button></div>}
@@ -127,12 +148,16 @@ export default function App() {
       : receipt ? <div className="receipt-public"><ReceiptView hash={receipt} network={network} standalone /><div className="receipt-public-note"><p>Ai có link này đều xem được biên lai, không cần tài khoản.</p><a className="button secondary" href={location.pathname}>Đăng nhập</a></div></div>
       : <AuthForm busy={!!busy} run={run} onSession={value => { changeSession(value); setTab(isAdminAccount(value) ? "admin" : "orders"); }} />)}
     {session && tab === "chain" && <ChainExplorer network={network} revision={liveRevision} token={identity} admin={admin} receipt={receipt} onCloseReceipt={closeReceipt} />}
+    {session && tab === "wallet" && <WalletPage key={identity} session={session} linked={linked} ledger={ledger?.value} account={account} canSign={canSign && matched} busy={working} run={run} revision={liveRevision} goToAccount={() => setTab("account")} />}
     {session && <fieldset className="wallet-action-gate" disabled={!walletReady} aria-describedby={!walletReady ? "wallet-access-warning" : undefined}>
     <legend className="sr-only">Chức năng yêu cầu kết nối đúng ví tài khoản</legend>
     {session && tab === "orders" && <OrdersPanel key={identity} arbiterOnly={admin} session={session} account={account} canSign={canSign && matched} network={network} chainTime={chainTime} busy={working} run={run} record={record} revision={liveRevision} custodial={custodial} />}
+    {session && (admin || accountant) && tab === "accounting" && <AccountingPage key={identity} token={identity} busy={working} run={run} revision={liveRevision} canAct={accountant} />}
     {session && admin && tab === "analytics" && <AnalyticsPage key={identity} token={identity} revision={revision} />}
     {session && admin && tab === "admin" && <AdminPanel key={identity} account={matched ? account : ""} canSign={canSign && matched} network={network} busy={working} run={run} record={record} revision={liveRevision} custodial={custodial} token={identity} />}
-    {session && tab === "account" && !custodial && <details><summary>Lịch sử giao dịch ví</summary><TransactionJournal transactions={visibleTransactions} busy={working} run={run} check={checkTransactions} /></details>}
+    {session && !admin && !accountant && tab === "market" && <MarketPage key={identity} token={identity} busy={working} run={run} revision={revision} onOpenOrder={openOrder} />}
+    {session && !admin && !accountant && tab === "jobs" && <WorkPage key={identity} token={identity} busy={working} run={run} revision={revision} onOpenOrder={openOrder} />}
+    {session && tab === "wallet" && !custodial && <details><summary>Lịch sử giao dịch ví</summary><TransactionJournal transactions={visibleTransactions} busy={working} run={run} check={checkTransactions} /></details>}
     </fieldset>}
   </AppShell>;
 }

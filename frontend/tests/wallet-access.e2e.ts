@@ -46,7 +46,7 @@ for (const admin of [false, true]) for (const failure of ["wrong", "disconnected
     await expect(action).toBeDisabled();
     await expect(page.getByRole("button", { name: "Đăng xuất", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Đồng bộ ví", exact: true })).toBeEnabled();
-    await page.getByRole("button", { name: "Tài khoản & ví", exact: true }).click();
+    await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
     await expect(page.getByRole("button", { name: "Nộp KYC demo", exact: true })).toBeDisabled();
     await expect(page.getByLabel("Họ tên demo")).toBeDisabled();
     await page.evaluate(() => (window as any).__setWallet("correct"));

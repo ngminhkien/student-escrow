@@ -9,6 +9,8 @@ public static class LedgerEntryType
     public const string EscrowPayout = "EscrowPayout";
     public const string EscrowRefund = "EscrowRefund";
     public const string ChainReversal = "ChainReversal";
+    public const string Withdrawal = "Withdrawal";
+    public const string WithdrawalReturn = "WithdrawalReturn";
 }
 
 // Spendable funds. Only LedgerService changes the balance, always together with a LedgerEntry.

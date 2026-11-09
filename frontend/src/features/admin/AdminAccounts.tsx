@@ -12,7 +12,7 @@ export default function AdminAccounts({ token, busy, run, revision, custodial: a
   const [data, setData] = useState<Accounts | null>(null);
   const [error, setError] = useState("");
   const [target, setTarget] = useState("");
-  const [amount, setAmount] = useState("10000000");
+  const [amount, setAmount] = useState("100000");
   // Stable across retries of the same credit, so a lost response cannot pay twice.
   const reference = useRef({ scope: "", id: "" });
   useEffect(() => {

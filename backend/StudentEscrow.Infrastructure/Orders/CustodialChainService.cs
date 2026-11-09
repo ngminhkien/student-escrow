@@ -76,11 +76,11 @@ public sealed class CustodialChainService(StudentEscrowDbContext db, IOrderServi
                 return new(await Deposit(wallet, draft, view.Chain, contract, id, ct));
             case "deliver":
                 var product = view.Files.FirstOrDefault(file => file.Kind == "product")
-                    ?? throw new ApplicationError("PRODUCT_REQUIRED", "Tải ZIP sản phẩm lên trước khi bàn giao.", 409);
+                    ?? throw new ApplicationError("PRODUCT_REQUIRED", "Tải file sản phẩm lên trước khi bàn giao.", 409);
                 return new(await Send(wallet, contract, BigInteger.Zero, EscrowCalls.Encode("markDelivered(uint256,bytes32)", id, product.Sha256), ct));
             case "confirm":
                 if (!view.DeliveryFileMatchesChain)
-                    throw new ApplicationError("DELIVERY_MISMATCH", "ZIP trên hệ thống không khớp hash bàn giao trên chain.", 409);
+                    throw new ApplicationError("DELIVERY_MISMATCH", "File sản phẩm trên hệ thống không khớp hash bàn giao trên chain.", 409);
                 return new(await Send(wallet, contract, BigInteger.Zero, EscrowCalls.Encode("confirmReceipt(uint256)", id), ct));
             case "dispute": return new(await Send(wallet, contract, BigInteger.Zero, EscrowCalls.Encode("raiseDispute(uint256)", id), ct));
             case "refund": return new(await Send(wallet, contract, BigInteger.Zero, EscrowCalls.Encode("refundIfExpired(uint256)", id), ct));
@@ -92,6 +92,26 @@ public sealed class CustodialChainService(StudentEscrowDbContext db, IOrderServi
                 return new(await Send(wallet, contract, BigInteger.Zero, EscrowCalls.Encode("resolveDispute(uint256,uint256)", id, request.SellerShareBps.Value), ct));
             default: throw new ApplicationError("INVALID_ACTION", "Thao tác không hợp lệ.", 400);
         }
+    }
+
+    // The Accountant's side of a MetaMask withdrawal: accept the sell order, cancel it before funding, or record the bank transfer.
+    // WithdrawalService checks the role and the order state first; the contract checks them again.
+    public async Task<string> WithdrawalStepAsync(Guid accountantId, OrderView view, string action, string? deliveryHash, CancellationToken ct)
+    {
+        var wallet = await Custodial(accountantId, ct);
+        var draft = view.Draft;
+        if (!draft.IsWithdrawal || wallet.Address != draft.Seller || view.Chain is null || !view.TermsMatch || view.SyncStatus != "Ready")
+            throw new ApplicationError("ORDER_NOT_ON_CHAIN", "Đơn rút chưa có trên chain, chưa đồng bộ hoặc điều khoản không khớp.", 409);
+        var contract = await db.Set<ChainDeployment>().AsNoTracking().Where(d => d.Id == draft.DeploymentId).Select(d => d.ContractAddress).SingleAsync(ct);
+        var id = BigInteger.Parse(view.Chain.OrderId);
+        var data = action switch
+        {
+            "accept" => EscrowCalls.Encode("acceptOrder(uint256)", id),
+            "cancel" => EscrowCalls.Encode("cancelOrder(uint256)", id),
+            "deliver" => EscrowCalls.Encode("markDelivered(uint256,bytes32)", id, deliveryHash ?? throw new ArgumentNullException(nameof(deliveryHash))),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+        return await Send(wallet, contract, BigInteger.Zero, data, ct);
     }
 
     private async Task<string> Deposit(CustodialWallet wallet, OrderDraft draft, ChainOrder order, string contract, BigInteger id, CancellationToken ct)

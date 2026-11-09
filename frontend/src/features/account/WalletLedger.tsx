@@ -5,7 +5,8 @@ import { TxHash } from "../chain/ReceiptLink";
 
 const labels: Record<string, string> = {
   AdminCredit: "Nạp tiền", GatewayDeposit: "Nạp tiền qua cổng", EscrowHold: "Ký quỹ đơn", EscrowHoldRelease: "Hoàn ký quỹ chưa thực hiện",
-  EscrowPayout: "Nhận thanh toán", EscrowRefund: "Được hoàn tiền", ChainReversal: "Điều chỉnh do blockchain đổi"
+  EscrowPayout: "Nhận thanh toán", EscrowRefund: "Được hoàn tiền", ChainReversal: "Điều chỉnh do blockchain đổi",
+  Withdrawal: "Rút về ngân hàng", WithdrawalReturn: "Hoàn tiền yêu cầu rút"
 };
 export default function WalletLedger({ account }: { account: WalletAccount }) {
   return <section className="panel wallet-ledger" aria-label="Lịch sử số dư"><h2>Lịch sử số dư</h2>

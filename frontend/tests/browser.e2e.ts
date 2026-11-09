@@ -90,7 +90,7 @@ async function register(page: Page, email: string, name = "Demo Student") {
   await page.getByRole("radio", { name: /Tự giữ ví bằng MetaMask/ }).check();
   await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
   await expect(page.getByRole("button", { name: "Đăng xuất", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Tài khoản & ví", exact: true }).click();
+  await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
   await expect(page.getByRole("button", { name: "Ký và liên kết ví" })).toBeEnabled();
   await page.getByRole("button", { name: "Ký và liên kết ví" }).click();
   await expect(page.getByText("Ví đã liên kết cố định.", { exact: false })).toBeVisible();
@@ -198,6 +198,7 @@ test("Real UI/API/SQL/chain: roles, KYC, files, settlement, wrong wallet/network
   await expect(buyer.page.getByTestId("order-state")).toHaveText("Đã bàn giao");
   await expect(buyer.page.getByTestId("delivery-match")).toContainText("File khớp");
   const downloaded = buyer.page.waitForEvent("download");
+  await buyer.page.getByLabel("Nền tảng không kiểm tra an toàn của mã nguồn", { exact: false }).check();
   await buyer.page.getByRole("button", { name: "Tải landing-page.zip", exact: true }).click();
   expect((await downloaded).suggestedFilename()).toBe("landing-page.zip");
   await buyer.page.getByLabel("Tôi đã kiểm tra file", { exact: false }).check();

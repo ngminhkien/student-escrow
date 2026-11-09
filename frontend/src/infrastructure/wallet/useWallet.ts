@@ -13,7 +13,8 @@ export interface WalletProvider extends Eip1193Provider {
 declare global { interface Window { ethereum?: WalletProvider } }
 let discovered: WalletProvider | undefined;
 export function injected() { return discovered ?? window.ethereum?.providers?.find(p => p.isMetaMask) ?? window.ethereum; }
-export const rpc = new JsonRpcProvider(new URL("/rpc", window.location.origin).href);
+// The local chain ID never changes, so ethers need only ask for it once rather than before each call.
+export const rpc = new JsonRpcProvider(new URL("/rpc", window.location.origin).href, undefined, { staticNetwork: true });
 export async function pendingTimestamp(): Promise<number> {
   // Hardhat returns number=null for pending blocks; ethers.getBlock cannot format it.
   const block = await rpc.send("eth_getBlockByNumber", ["pending", false]);

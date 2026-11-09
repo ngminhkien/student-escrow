@@ -10,7 +10,7 @@ using StudentEscrow.Infrastructure.Wallets;
 
 namespace StudentEscrow.Infrastructure.Payments;
 
-public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledger, IChainGateway chain, PaymentSettings settings, PaymentSigner signer,
+public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledger, IChainGateway chain, PaymentSettings settings, SepaySettings sepay, PaymentSigner signer,
     TimeProvider clock, ILogger<DepositService> logger)
 {
     public const string MockGateway = "mock";
@@ -19,7 +19,7 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
 
     public async Task<DepositResponse> CreateAsync(Guid userId, CreateDepositRequest request, CancellationToken ct)
     {
-        RequireEnabled();
+        RequireGateway();
         if (request.Reference == Guid.Empty) throw new ApplicationError("VALIDATION_ERROR", "Thiếu mã tham chiếu của yêu cầu nạp.", 400);
         if (request.AmountVnd is < DepositLimits.MinVnd or > DepositLimits.MaxVnd)
             throw new ApplicationError("DEPOSIT_AMOUNT_OUT_OF_RANGE",
@@ -43,7 +43,11 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
         var open = await db.DepositRequests.CountAsync(item => item.UserId == userId && item.Status == DepositStatus.Pending && item.ExpiresAt >= now, ct);
         if (open >= DepositLimits.MaxOpenRequests)
             throw new ApplicationError("TOO_MANY_OPEN_DEPOSITS", "Bạn có quá nhiều yêu cầu nạp đang chờ. Hãy hoàn tất hoặc hủy bớt.", 409);
-        var deposit = new DepositRequest(Guid.NewGuid(), userId, request.AmountVnd, request.Reference, MockGateway, now, now + DepositLimits.Lifetime, wallet.Address, wallet.IsCustodial);
+        string? code = null;
+        if (sepay.Enabled)
+            do code = SepayCodes.New(sepay.CodePrefix);
+            while (await db.DepositRequests.AnyAsync(item => item.PaymentCode == code, ct));
+        var deposit = new DepositRequest(Guid.NewGuid(), userId, request.AmountVnd, request.Reference, sepay.Enabled ? SepayService.Gateway : MockGateway, now, now + DepositLimits.Lifetime, wallet.Address, wallet.IsCustodial, code);
         db.Add(deposit);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -83,8 +87,9 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
     // Stands in for the gateway's own page: the outcome is chosen by a person, then reported through the real webhook path.
     public async Task<DepositResponse> PayWithMockAsync(Guid userId, Guid id, string outcome, CancellationToken ct)
     {
-        RequireEnabled();
+        RequireMock();
         var deposit = await db.DepositRequests.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id && item.UserId == userId, ct) ?? throw NotFound();
+        if (deposit.Gateway != MockGateway) throw WrongGateway();
         var transactionId = "MOCK-" + deposit.Id.ToString("N");
         var timestamp = clock.GetUtcNow().ToUnixTimeSeconds();
         await ApplyWebhookAsync(new PaymentWebhookRequest
@@ -97,7 +102,7 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
 
     public async Task<DepositResponse> RetryPayoutAsync(Guid userId, Guid id, CancellationToken ct)
     {
-        RequireEnabled();
+        RequireGateway();
         await GetAsync(userId, id, ct);
         await SendPayoutAsync(id);
         return await GetAsync(userId, id, ct);
@@ -114,7 +119,7 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
 
     private async Task<PaymentWebhookResponse> SettleAsync(PaymentWebhookRequest webhook, CancellationToken ct)
     {
-        RequireEnabled();
+        RequireMock();
         if (!signer.Verify(webhook.DepositId, webhook.AmountVnd, webhook.Status, webhook.GatewayTransactionId, webhook.Timestamp, webhook.Signature))
             throw new ApplicationError("INVALID_PAYMENT_SIGNATURE", "Chữ ký webhook không hợp lệ.", 401);
         var now = clock.GetUtcNow();
@@ -124,6 +129,8 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await SqlLocks.AcquireAsync(db, "deposit:" + webhook.DepositId, ct);
         var deposit = await db.DepositRequests.SingleOrDefaultAsync(item => item.Id == webhook.DepositId, ct) ?? throw NotFound();
+        // The signed webhook belongs to the simulator. It must never settle a request that expects real money.
+        if (deposit.Gateway != MockGateway) throw WrongGateway();
         if (deposit.AmountVnd != webhook.AmountVnd)
         {
             logger.LogWarning("Webhook for deposit {DepositId} reported {Reported} VND, expected {Expected} VND.", deposit.Id, webhook.AmountVnd, deposit.AmountVnd);
@@ -155,7 +162,16 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
 
     // Claiming is one conditional UPDATE, committed before the broadcast: only one caller can win it, and a retry,
     // a repeated webhook or a crash can never pay twice. It also ignores any stale copy this DbContext is tracking.
-    private async Task SendPayoutAsync(Guid id)
+    // Called inside the caller's transaction, after it has locked the deposit and checked that the money arrived.
+    internal async Task CreditAsync(DepositRequest deposit, string gatewayTransactionId, DateTimeOffset now, CancellationToken ct)
+    {
+        deposit.Complete(DepositStatus.Succeeded, gatewayTransactionId, now);
+        if (deposit.CreditsLedger)
+            await ledger.PostAsync(new LedgerPosting(deposit.UserId, LedgerEntryType.GatewayDeposit, ExchangeRate.VndToWei(deposit.AmountVnd),
+                $"deposit:{deposit.Id:N}", Note: $"{deposit.Gateway}:{gatewayTransactionId}"), ct);
+    }
+
+    internal async Task SendPayoutAsync(Guid id)
     {
         var claimed = await db.DepositRequests.Where(item => item.Id == id && item.PayoutStatus == DepositPayoutStatus.Queued)
             .ExecuteUpdateAsync(set => set.SetProperty(item => item.PayoutStatus, DepositPayoutStatus.Sending), CancellationToken.None);
@@ -196,14 +212,28 @@ public sealed class DepositService(StudentEscrowDbContext db, LedgerService ledg
         return (now - paidAt).Duration() <= WebhookTolerance;
     }
 
-    private void RequireEnabled()
+    private void RequireGateway()
     {
-        if (!settings.MockEnabled) throw new ApplicationError("PAYMENTS_DISABLED", "Chức năng nạp tiền chưa được bật.", 503);
+        if (!settings.MockEnabled && !sepay.Enabled) throw new ApplicationError("PAYMENTS_DISABLED", "Chức năng nạp tiền chưa được bật.", 503);
     }
+
+    private void RequireMock()
+    {
+        if (!settings.MockEnabled) throw new ApplicationError("PAYMENTS_DISABLED", "Cổng thanh toán giả lập chưa được bật.", 503);
+    }
+
+    private static ApplicationError WrongGateway() =>
+        new("DEPOSIT_GATEWAY_MISMATCH", "Yêu cầu nạp này được thanh toán bằng chuyển khoản ngân hàng, không qua cổng giả lập.", 409);
 
     private static ApplicationError NotFound() => new("DEPOSIT_NOT_FOUND", "Không tìm thấy yêu cầu nạp.", 404);
 
-    private static DepositResponse ToResponse(DepositRequest item, DateTimeOffset now) => new(item.Id, item.AmountVnd,
-        ExchangeRate.Format(ExchangeRate.VndToWei(item.AmountVnd)), item.StatusAt(now), item.Gateway,
-        item.GatewayTransactionId, item.CreatedAt, item.ExpiresAt, item.CompletedAt, item.PayoutAddress, item.PayoutStatus, item.PayoutTransactionHash);
+    private DepositResponse ToResponse(DepositRequest item, DateTimeOffset now)
+    {
+        var status = item.StatusAt(now);
+        var payment = item.PaymentCode is { } code && status == DepositStatus.Pending && sepay.Enabled
+            ? new PaymentInstructions(sepay.BankName, sepay.AccountNumber, sepay.AccountName, code, SepayCodes.QrUrl(sepay, item.AmountVnd, code))
+            : null;
+        return new(item.Id, item.AmountVnd, ExchangeRate.Format(ExchangeRate.VndToWei(item.AmountVnd)), status, item.Gateway,
+            item.GatewayTransactionId, item.CreatedAt, item.ExpiresAt, item.CompletedAt, item.PayoutAddress, item.PayoutStatus, item.PayoutTransactionHash, payment);
+    }
 }

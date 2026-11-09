@@ -19,6 +19,10 @@ public sealed class OrderDraft
     public string TermsHash { get; set; } = "";
     public string StandardTermsVersion { get; set; } = "";
     public string? Category { get; set; }
+    // What the Seller delivers (Application.Orders.ProductTypes). Null on withdrawals, which deliver no file.
+    public string? ProductType { get; set; }
+    // A MetaMask user selling ETH to the Accountant to be paid in VND. Kept out of the order list, analytics and risk scores.
+    public bool IsWithdrawal { get; set; }
     // The Buyer's recorded consent. The Seller's is the OrderAccepted event on chain.
     public DateTimeOffset? BuyerAcceptedTermsAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

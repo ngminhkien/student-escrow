@@ -1,4 +1,4 @@
-﻿# Starts a demo from a brand-new chain: deploys, removes what the old chain made false from SQL, then attests verified KYC on chain.
+﻿# Starts a demo from a brand-new chain: deploys, removes what the old chain made false from SQL, then verifies again the wallets that were verified before.
 # Each server opens in its own window. -Restart first stops whatever listens on the demo ports.
 param([switch] $Restart, [string] $WindowStyle = 'Normal')
 
@@ -61,7 +61,7 @@ try {
 Write-Host '[3/5] Sao lưu DB và xóa dữ liệu không còn đúng với chain...'
 Invoke-Checked 'Làm sạch DB' { & $dotnet run --project backend/StudentEscrow.API --launch-profile http --no-build -- "--demo-reset=$walletsFile" }
 
-Write-Host '[4/5] Chỉ giữ ETH ở ví #0, xác minh các ví có KYC VERIFIED và đặt Admin làm Arbiter...'
+Write-Host '[4/5] Chỉ giữ ETH ở ví #0, xác minh lại các ví đã xác minh và đặt Admin làm Arbiter...'
 $env:ESCROW_KYC_WALLETS = $walletsFile
 Push-Location (Join-Path $repo 'blockchain')
 try { Invoke-Checked 'Xác minh ví' { npm run demo:seed } } finally { Pop-Location }

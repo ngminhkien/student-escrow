@@ -38,7 +38,7 @@ test("choosing MetaMask registers without a generated wallet and leads to linkin
   await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
   await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0].useExternalWallet).toBe(true);
-  await page.getByRole("button", { name: "Tài khoản & ví" }).click();
+  await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Liên kết ví" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Nạp tiền" })).toHaveCount(0);
 });
