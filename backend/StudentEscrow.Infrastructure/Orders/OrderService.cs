@@ -115,6 +115,25 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
         db.Add(draft);
         return draft;
     }
+    public async Task<OrderDraft> PrepareAddendumAsync(OrderDraft parent, AddendumDraftTerms terms, CancellationToken ct)
+    {
+        var deployment = await Active(ct);
+        if (deployment.Id != parent.DeploymentId) throw new ApplicationError("OLD_DEPLOYMENT", "This order belongs to a previous deployment.", 409);
+        if (!await db.Set<ChainArbiter>().AsNoTracking().AnyAsync(a => a.DeploymentId == deployment.Id && a.Address == parent.Arbiter && a.Approved, ct))
+            throw new ApplicationError("ARBITER_UNAVAILABLE", "Arbiter của đơn gốc không còn trong danh sách được duyệt.", 409);
+        var now = clock.GetUtcNow();
+        // The parties already agreed to the original order's standard terms, so the new order stays on that version.
+        var draft = new OrderDraft { Id = Guid.NewGuid(), BuyerUserId = parent.BuyerUserId, DeploymentId = deployment.Id,
+            Buyer = parent.Buyer, Seller = parent.Seller, Arbiter = parent.Arbiter, AmountWei = terms.AmountWei,
+            Description = terms.Description, AcceptanceCriteria = terms.AcceptanceCriteria,
+            DeliveryDeadline = terms.DeliveryDeadline, ReviewWindow = parent.ReviewWindow,
+            ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = now,
+            StandardTermsVersion = parent.StandardTermsVersion, BuyerAcceptedTermsAt = now,
+            Category = parent.Category, ProductType = parent.ProductType, ParentDraftId = parent.Id };
+        OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress);
+        db.Add(draft);
+        return draft;
+    }
     public async Task<PartyLookupResponse> FindPartyAsync(Guid userId, string email, CancellationToken ct)
     {
         var deployment = await Active(ct);
@@ -231,7 +250,10 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
     public async Task<OrderFile> DownloadAsync(Guid userId, Guid id, Guid fileId, CancellationToken ct)
     {
         var draft = await Authorized(userId, id, ct);
-        var file = await db.Set<OrderFile>().AsNoTracking().SingleOrDefaultAsync(f => f.Id == fileId && f.DraftId == id, ct) ?? throw Missing();
+        var room = draft.ParentDraftId ?? draft.Id;
+        // Evidence is posted in the chat room that related orders share, so it opens from any of them.
+        var file = await db.Set<OrderFile>().AsNoTracking().SingleOrDefaultAsync(f => f.Id == fileId && (f.DraftId == id
+            || (f.Kind == "evidence" && db.Set<OrderDraft>().Any(d => d.Id == f.DraftId && (d.Id == room || d.ParentDraftId == room)))), ct) ?? throw Missing();
         if (file.Kind == "product" && !await CanReadProduct(draft, (await Wallet(userId, ct)).Address, ct))
             throw new ApplicationError("PRODUCT_NOT_DELIVERED", "Sản phẩm chỉ mở sau khi Seller xác nhận bàn giao trên blockchain.", 403);
         return file;

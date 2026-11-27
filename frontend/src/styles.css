@@ -873,3 +873,12 @@ tr.selected { background: #f0f0f0; }
 .account-wallet-note { margin-top: 16px; }
 .wallet-page { display: grid; gap: 24px; }
 @media (max-width: 767px) { .job-filter { grid-template-columns: minmax(0, 1fr); } .job-card { padding: 16px; } }
+.addendum-card { align-self: center; width: min(92%, 560px); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: grid; gap: 6px; }
+.addendum-card header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.addendum-card p { margin: 0; }
+.addendum-card .button { justify-self: start; }
+.addendum-terms { font-weight: 600; }
+.addendum-form { display: grid; gap: 10px; margin-top: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.addendum-form h4, .addendum-form p { margin: 0; }
+.addendum-open { margin-top: 10px; }
+.addendum-label { font-size: 12px; }

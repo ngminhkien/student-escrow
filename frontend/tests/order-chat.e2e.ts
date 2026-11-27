@@ -11,7 +11,9 @@ const view = (state: string) => ({ draft, chain: { orderId: "1", state, sellerNe
   parties: { buyer: { fullName: "Bên Mua", email: "bu***@x.y" }, seller: { fullName: "Bên Bán", email: "se***@x.y" }, arbiter: { fullName: "Trọng Tài", email: "ar***@x.y" } } });
 const message = (seq: number, mine: boolean, text: string) => ({ seq, senderRole: mine ? "Buyer" : "Seller", mine, text, file: null, chainBlock: seq * 10, createdAt: new Date(Date.UTC(2026, 10, 5, 8, seq)).toISOString() });
 
-type Chat = { role: string; state: string; canSend: boolean; messages: ReturnType<typeof message>[]; events: { name: string; blockNumber: number; logIndex: number }[] };
+type Chat = { role: string; state: string; canSend: boolean; messages: ReturnType<typeof message>[]; events: { name: string; blockNumber: number; logIndex: number; addendum?: boolean }[]; addenda?: any[] };
+
+const addendum = (overrides: Record<string, unknown> = {}) => ({ id: "a1", proposerRole: "Seller", mine: false, canDecide: true, amountWei: "2000000000000000", description: "Thêm trang quản trị", acceptanceCriteria: "Đăng nhập được", deliveryDays: 3, status: "Pending", draftId: null, chainBlock: 1, createdAt: "2026-11-05T08:00:00Z", expiresAt: "2026-11-06T08:00:00Z", ...overrides });
 
 async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: () => boolean } = {}) {
   const asks: string[] = [];
@@ -38,7 +40,15 @@ async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: (
       asks.push(url.search);
       if (options.fail?.()) return route.fulfill({ status: 500, json: { code: "X", message: "Lỗi" } });
       const after = Number(url.searchParams.get("afterSeq") ?? 0);
-      return route.fulfill({ json: { role: chat.role, state: chat.state, canSend: chat.canSend, latestSeq: chat.messages.length, messages: chat.messages.filter(item => item.seq > after), events: chat.events } });
+      return route.fulfill({ json: { role: chat.role, state: chat.state, canSend: chat.canSend, latestSeq: chat.messages.length, messages: chat.messages.filter(item => item.seq > after), events: chat.events, addenda: chat.addenda } });
+    }
+    if (path.includes("/addenda")) {
+      const body = route.request().postDataJSON();
+      posted.push(body);
+      if (path.endsWith("/decision")) { const card = chat.addenda!.find(item => path.includes(item.id)); card.status = body.accept ? "Accepted" : "Rejected"; card.canDecide = false; if (body.accept) card.draftId = "00000000-0000-0000-0000-000000000008"; return route.fulfill({ json: card }); }
+      const card = addendum({ mine: true, canDecide: false, amountWei: "5000000000000000", description: body.description, acceptanceCriteria: body.acceptanceCriteria, deliveryDays: body.deliveryDays });
+      (chat.addenda ??= []).push(card);
+      return route.fulfill({ json: card });
     }
     if (path.endsWith("/chat/read")) return route.fulfill({ status: 204 });
     if (path.endsWith("/chat/unread")) return route.fulfill({ json: [] });
@@ -119,4 +129,50 @@ test("a failed poll shows a notice, keeps the messages and recovers", async ({ p
   chat.messages.push(message(2, false, "Đã kết nối lại"));
   await expect(log).toContainText("Đã kết nối lại", { timeout: 15000 });
   await expect(page.getByText("Chưa cập nhật được tin nhắn")).toHaveCount(0);
+});
+
+test("a party proposes extra work on a funded order from the chat", async ({ page }) => {
+  const { posted } = await open(page, { role: "Buyer", state: "Funded", canSend: true, messages: [], events: [] });
+  await page.getByRole("button", { name: "Đề xuất đơn phát sinh" }).click();
+  const form = page.getByRole("form", { name: "Đề xuất đơn phát sinh" });
+  await form.getByLabel("Giá (₫)").fill("1050");
+  await form.getByLabel("Mô tả phần việc thêm").fill("Thêm trang quản trị");
+  await form.getByLabel("Tiêu chí nghiệm thu").fill("Đăng nhập được");
+  await form.getByRole("button", { name: "Gửi đề xuất" }).click();
+  await expect(form.getByRole("alert")).toContainText("bội số của 100");
+  expect(posted).toEqual([]);
+  await form.getByLabel("Giá (₫)").fill("50.000");
+  await form.getByRole("button", { name: "Gửi đề xuất" }).click();
+  await expect.poll(() => posted).toEqual([{ priceVnd: 50000, deliveryDays: 3, description: "Thêm trang quản trị", acceptanceCriteria: "Đăng nhập được" }]);
+  await expect(form).toHaveCount(0);
+  const card = page.getByRole("article", { name: "Đề xuất đơn phát sinh" });
+  await expect(card).toContainText("Bạn đề xuất");
+  await expect(card.getByRole("button", { name: "Đồng ý" })).toHaveCount(0);
+});
+
+test("the other party accepts a proposal and can open the new order", async ({ page }) => {
+  const { posted } = await open(page, { role: "Buyer", state: "Funded", canSend: true, messages: [], events: [{ name: "Deposited", blockNumber: 1, logIndex: 0, addendum: true }], addenda: [addendum()] });
+  await expect(page.getByText("Đơn phát sinh: Buyer đã ký quỹ.")).toBeVisible();
+  const card = page.getByRole("article", { name: "Đề xuất đơn phát sinh" });
+  await expect(card).toContainText("Seller đề xuất · Đang chờ trả lời");
+  await card.getByRole("button", { name: "Đồng ý" }).click();
+  await expect.poll(() => posted).toEqual([{ accept: true }]);
+  await expect(card).toContainText("Đã đồng ý");
+  await expect(card.getByRole("link", { name: "Mở đơn phát sinh" })).toHaveAttribute("href", "?order=00000000-0000-0000-0000-000000000008");
+  await expect(card.getByRole("button", { name: "Đồng ý" })).toHaveCount(0);
+});
+
+for (const state of ["Created", "Accepted", "Delivered", "Disputed"]) test(`extra work cannot be proposed while the order is ${state}`, async ({ page }) => {
+  await open(page, { role: "Buyer", state, canSend: true, messages: [], events: [] });
+  await expect(page.getByRole("textbox", { name: "Nội dung tin nhắn" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đề xuất đơn phát sinh" })).toHaveCount(0);
+});
+
+test("extra work is offered only on source code orders", async ({ page }) => {
+  (draft as any).productType = "document";
+  try {
+    await open(page, { role: "Buyer", state: "Funded", canSend: true, messages: [], events: [] });
+    await expect(page.getByRole("textbox", { name: "Nội dung tin nhắn" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Đề xuất đơn phát sinh" })).toHaveCount(0);
+  } finally { delete (draft as any).productType; }
 });

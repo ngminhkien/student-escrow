@@ -2,9 +2,10 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, KeyboardEvent } from "react";
 import { downloadOrderFile, uploadOrderFile } from "../../services/orders";
 import { errorMessage } from "../../wallet";
-import type { ChatFile, ChatMessage, OrderView } from "../../domain/types";
+import type { Addendum, ChatFile, ChatMessage, OrderView, ProposeAddendumRequest } from "../../domain/types";
 import { Icon } from "../../shared/ui/Icon";
 import { useOrderChat } from "./useOrderChat";
+import { AddendumCard, AddendumForm } from "./OrderAddenda";
 
 const MAX_TEXT = 2000;
 const MAX_FILE_BYTES = 5_000_000;
@@ -24,7 +25,7 @@ const eventText: Record<string, string> = {
 const clock = (value: string) => new Date(value).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 const sizeText = (bytes: number) => bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-type Entry = { key: string; block: number; rank: number; order: number; message?: ChatMessage; system?: string };
+type Entry = { key: string; block: number; rank: number; order: number; message?: ChatMessage; system?: string; addendum?: Addendum };
 
 export default function OrderChat({ token, view, onFilesChanged }: { token: string; view: OrderView; onFilesChanged: () => void }) {
   const chat = useOrderChat(token, view.draft.id);
@@ -38,10 +39,11 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
 
   const entries = useMemo<Entry[]>(() => {
     // By block, not by time: a local chain's clock can run ahead of the wall clock. An event comes before any message sent once its block was synced.
-    const system = chat.events.filter(item => eventText[item.name]).map(item => ({ key: `e${item.blockNumber}-${item.logIndex}`, block: item.blockNumber, rank: 0, order: item.logIndex, system: eventText[item.name] }));
-    const messages = chat.messages.map(message => ({ key: `m${message.seq}`, block: message.chainBlock, rank: 1, order: message.seq, message }));
-    return [...system, ...messages].sort((left, right) => left.block - right.block || left.rank - right.rank || left.order - right.order);
-  }, [chat.events, chat.messages]);
+    const system = chat.events.filter(item => eventText[item.name]).map(item => ({ key: `e${item.blockNumber}-${item.logIndex}`, block: item.blockNumber, rank: 0, order: item.logIndex, system: (item.addendum ? "Đơn phát sinh: " : "") + eventText[item.name] }));
+    const messages = chat.messages.map(message => ({ key: `m${message.seq}`, block: message.chainBlock, rank: 1, order: Date.parse(message.createdAt), message }));
+    const cards = chat.addenda.map(addendum => ({ key: `a${addendum.id}`, block: addendum.chainBlock, rank: 1, order: Date.parse(addendum.createdAt), addendum }));
+    return [...system, ...messages, ...cards].sort((left, right) => left.block - right.block || left.rank - right.rank || left.order - right.order);
+  }, [chat.events, chat.messages, chat.addenda]);
   const lastKey = entries[entries.length - 1]?.key;
 
   useLayoutEffect(() => {
@@ -69,6 +71,7 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
   const open = chat.canSend && view.syncStatus !== "Archived";
   const evidenceCount = view.files.filter(file => file.kind === "evidence").length;
   const canAttach = open && chat.role !== "Arbiter" && ATTACH_STATES.includes(chat.state) && view.termsMatch && view.syncStatus === "Ready" && evidenceCount < 5;
+  const canPropose = open && (chat.role === "Buyer" || chat.role === "Seller") && chat.state === "Funded" && !view.draft.parentDraftId && view.draft.productType !== "document" && view.termsMatch && view.syncStatus === "Ready";
   const trimmed = text.trim();
   const readOnlyNote = chat.role === "Arbiter" ? "Đơn đã được phân xử. Cuộc trò chuyện chỉ còn để đọc." : "Đơn đã kết thúc. Cuộc trò chuyện chỉ còn để đọc.";
 
@@ -108,6 +111,13 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
       setText("");
     });
   }
+  const propose = (input: ProposeAddendumRequest) => {
+    let failed = false;
+    return deliver(async () => {
+      try { await chat.propose(input); }
+      catch (error) { failed = true; throw error; }
+    }).then(() => { if (failed) throw new Error("not sent"); });
+  };
   function older() {
     restoreFrom.current = thread.current?.scrollHeight ?? null;
     void chat.loadOlder().catch(error => { restoreFrom.current = null; setFailure(errorMessage(error)); });
@@ -135,7 +145,9 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
         {chat.hasOlder && <button type="button" className="secondary compact-button chat-older" onClick={older}>Xem tin cũ hơn</button>}
         {chat.loading && <p role="status" className="muted">Đang tải tin nhắn…</p>}
         {!chat.loading && !entries.length && !chat.error && <p className="muted chat-empty">Chưa có tin nhắn. Hãy trao đổi yêu cầu ngay tại đây để có căn cứ khi cần phân xử.</p>}
-        {entries.map(entry => entry.message
+        {entries.map(entry => entry.addendum
+          ? <AddendumCard key={entry.key} item={entry.addendum} busy={sending} decide={accept => void deliver(() => chat.decide(entry.addendum!.id, accept))} />
+          : entry.message
           ? <div key={entry.key} className={entry.message.mine ? "chat-row mine" : "chat-row"}>
               <div className="chat-bubble">
                 {!entry.message.mine && <p className="chat-sender">{senderName(entry.message)}</p>}
@@ -148,6 +160,7 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
       </div>
       {hasNew && <button type="button" className="secondary compact-button chat-new" onClick={toBottom}>Có tin mới</button>}
     </div>
+    {canPropose && <AddendumForm busy={sending} propose={propose} />}
     {failure && <p className="banner" role="alert">{failure}</p>}
     {open
       ? <form className="chat-composer" onSubmit={submit}>

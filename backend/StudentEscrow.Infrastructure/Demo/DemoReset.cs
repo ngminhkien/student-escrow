@@ -27,6 +27,7 @@ public static class DemoReset
         // Requests and offers point at drafts, and a request picked on the old chain has no order left to follow.
         await db.Set<JobOffer>().ExecuteDeleteAsync(ct);
         await db.Set<JobPost>().ExecuteDeleteAsync(ct);
+        await db.Set<OrderAddendum>().ExecuteDeleteAsync(ct);
         await db.Set<OrderFile>().ExecuteDeleteAsync(ct);
         await db.Set<OrderDraft>().ExecuteDeleteAsync(ct);
         await db.Set<ChainEvent>().ExecuteDeleteAsync(ct);

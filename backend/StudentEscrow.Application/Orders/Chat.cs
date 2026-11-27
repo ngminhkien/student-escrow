@@ -14,8 +14,9 @@ public sealed class MarkChatReadRequest
 public sealed record ChatFileView(Guid Id, string FileName, long Length);
 public sealed record ChatMessageView(long Seq, string SenderRole, bool Mine, string Text, ChatFileView? File, long ChainBlock, DateTimeOffset CreatedAt);
 // Taken from the verified chain journal on every read, so a person cannot post one.
-public sealed record ChatEventView(string Name, long BlockNumber, int LogIndex);
-public sealed record ChatPage(string Role, string State, bool CanSend, long LatestSeq, IReadOnlyList<ChatMessageView> Messages, IReadOnlyList<ChatEventView> Events);
+public sealed record ChatEventView(string Name, long BlockNumber, int LogIndex, bool Addendum);
+public sealed record ChatPage(string Role, string State, bool CanSend, long LatestSeq, IReadOnlyList<ChatMessageView> Messages, IReadOnlyList<ChatEventView> Events,
+    IReadOnlyList<AddendumView> Addenda);
 public sealed record ChatUnreadView(Guid DraftId, int Count);
 
 public static class ChatRules
@@ -35,4 +36,8 @@ public static class ChatRules
 
     public static bool CanSend(string role, string state) =>
         role == Arbiter ? state == "Disputed" : !Finished.Contains(state);
+
+    // Related orders share one room, which stays open while any of them still allows it.
+    public static bool CanRead(string role, IEnumerable<string> states) => states.Any(state => CanRead(role, state));
+    public static bool CanSend(string role, IEnumerable<string> states) => states.Any(state => CanSend(role, state));
 }

@@ -16,6 +16,7 @@ import { sameAddress } from "../../domain/rules";
 import { isAdminAccount } from "../../domain/access";
 import { Copyable } from "../../shared/ui/CopyButton";
 import { product, PRODUCT_TYPES } from "../../domain/product";
+import { ParentOrderLabel } from "./OrderAddenda";
 export default function OrderDetail(props: OrdersProps & { view: OrderView; onRefresh: () => void }) {
   const { view, chainTime } = props;
   const draft = view.draft;
@@ -34,7 +35,7 @@ export default function OrderDetail(props: OrdersProps & { view: OrderView; onRe
   }
   function blockHash() { setBlockedHash(true); sessionStorage.setItem("escrow.hash-mismatch." + props.session.user.id + "." + draft.id, "1"); }
   return <section ref={region} tabIndex={-1} className="panel order-detail" aria-label="Chi tiết đơn">
-    <div className="section-heading detail-heading"><div><p className="page-eyebrow">GIAO DỊCH {view.chain ? `#${view.chain.orderId}` : "MỚI"}</p><h2>{title}</h2></div><strong data-testid="order-state">{states[view.chain?.state ?? "Draft"]}</strong></div>
+    <div className="section-heading detail-heading"><div><p className="page-eyebrow">GIAO DỊCH {view.chain ? `#${view.chain.orderId}` : "MỚI"}</p><h2>{title}</h2>{draft.parentDraftId && <ParentOrderLabel parentId={draft.parentDraftId} />}</div><strong data-testid="order-state">{states[view.chain?.state ?? "Draft"]}</strong></div>
     <div className="order-id-row"><p className="mono small">Mã đơn: {draft.id}</p><button className="secondary compact-button" disabled={props.busy} onClick={() => void copyId()}><Icon name="copy" size={15} />Sao chép mã đơn</button></div>
     {copyNotice && <p className="muted" role="status">{copyNotice}</p>}
     <OrderWorkflow view={view} account={props.account} chainTime={chainTime} />

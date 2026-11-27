@@ -87,6 +87,7 @@ public sealed class JobSqlTests
             db.Add(draft);
             return Task.FromResult(draft);
         }
+        public Task<OrderDraft> PrepareAddendumAsync(OrderDraft parent, AddendumDraftTerms terms, CancellationToken ct) => throw new NotSupportedException();
         public Task<OrderView> CreateAsync(Guid userId, CreateDraftRequest request, CancellationToken ct) => throw new NotSupportedException();
         public Task<OrderDraft> PrepareWithdrawalAsync(Guid userId, string accountantEmail, string amountWei, string description, string acceptanceCriteria,
             long deliveryDeadline, long reviewWindow, CancellationToken ct) => throw new NotSupportedException();

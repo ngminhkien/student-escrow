@@ -85,6 +85,8 @@ public interface IOrderService
 {
     // The order behind an accepted offer. Added to the context unsaved, so the caller stores it with the offer.
     Task<OrderDraft> PrepareJobAsync(Guid buyerUserId, Guid sellerUserId, JobDraftTerms terms, CancellationToken ct);
+    // The order behind an accepted proposal for extra work. Added to the context unsaved, so the caller stores it with the proposal.
+    Task<OrderDraft> PrepareAddendumAsync(OrderDraft parent, AddendumDraftTerms terms, CancellationToken ct);
     Task<OrderView> CreateAsync(Guid userId, CreateDraftRequest request, CancellationToken ct);
     Task<OrderDraft> PrepareWithdrawalAsync(Guid userId, string accountantEmail, string amountWei, string description,
         string acceptanceCriteria, long deliveryDeadline, long reviewWindow, CancellationToken ct);

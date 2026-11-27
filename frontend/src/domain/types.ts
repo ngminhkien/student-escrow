@@ -26,6 +26,7 @@ export type NetworkStatus = {
   deploymentBlock?: number; deploymentBlockHash?: string; lastIndexedBlock?: number; checkedAt?: string;
 };
 export type Draft = {
+  parentDraftId?: string | null;
   id: string; deploymentId: string; buyer: string; seller: string; arbiter: string;
   description: string; acceptanceCriteria: string; amountWei: string; deliveryDeadline: number;
   reviewWindow: number; clientReference: string; termsJson: string; termsHash: string; createdAt: string;
@@ -53,8 +54,10 @@ export type OrderView = {
 export type ChainEvent = { name: string; blockNumber: number; transactionHash: string; logIndex: number; payload: string };
 export type ChatFile = { id: string; fileName: string; length: number };
 export type ChatMessage = { seq: number; senderRole: string; mine: boolean; text: string; file: ChatFile | null; chainBlock: number; createdAt: string };
-export type ChatEvent = { name: string; blockNumber: number; logIndex: number };
-export type ChatPage = { role: string; state: string; canSend: boolean; latestSeq: number; messages: ChatMessage[]; events: ChatEvent[] };
+export type ChatEvent = { name: string; blockNumber: number; logIndex: number; addendum?: boolean };
+export type Addendum = { id: string; proposerRole: string; mine: boolean; canDecide: boolean; amountWei: string; description: string; acceptanceCriteria: string; deliveryDays: number; status: "Pending" | "Accepted" | "Rejected" | "Expired"; draftId: string | null; chainBlock: number; createdAt: string; expiresAt: string };
+export type ProposeAddendumRequest = { priceVnd: number; deliveryDays: number; description: string; acceptanceCriteria: string };
+export type ChatPage = { role: string; state: string; canSend: boolean; latestSeq: number; messages: ChatMessage[]; events: ChatEvent[]; addenda?: Addendum[] };
 export type ChatUnread = { draftId: string; count: number };
 export type TxRecord = { hash: string; label: string; deploymentId: string; address: string; status: string; phase?: "pending" | "confirmed" | "failed" | "cancelled" | "unknown" };
 export type RunAction = (label: string, action: () => Promise<void>, options?: { inlineError?: boolean }) => Promise<void>;

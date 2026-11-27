@@ -15,7 +15,6 @@
 /.tools/
 /.artifacts/
 /uploads/
-/docs/
 **/dist/
 **/coverage/
 /blockchain/artifacts/
