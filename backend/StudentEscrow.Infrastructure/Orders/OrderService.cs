@@ -254,8 +254,13 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
         // Evidence is posted in the chat room that related orders share, so it opens from any of them.
         var file = await db.Set<OrderFile>().AsNoTracking().SingleOrDefaultAsync(f => f.Id == fileId && (f.DraftId == id
             || (f.Kind == "evidence" && db.Set<OrderDraft>().Any(d => d.Id == f.DraftId && (d.Id == room || d.ParentDraftId == room)))), ct) ?? throw Missing();
-        if (file.Kind == "product" && !await CanReadProduct(draft, (await Wallet(userId, ct)).Address, ct))
+        var address = (await Wallet(userId, ct)).Address;
+        if (file.Kind == "product" && !await CanReadProduct(draft, address, ct))
             throw new ApplicationError("PRODUCT_NOT_DELIVERED", "Sản phẩm chỉ mở sau khi Seller xác nhận bàn giao trên blockchain.", 403);
+        // For the Arbiter: a Buyer who downloaded the product before disputing it already holds what it paid for.
+        db.Add(new FileDownloadLog { FileId = file.Id, DraftId = id, UserId = userId, DownloadedAt = clock.GetUtcNow(),
+            Role = address == draft.Buyer ? "Buyer" : address == draft.Seller ? "Seller" : "Arbiter" });
+        await db.SaveChangesAsync(ct);
         return file;
     }
     // Otherwise a Buyer could take the uploaded product before delivery, then still refund or dispute the escrow.

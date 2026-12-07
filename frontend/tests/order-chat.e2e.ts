@@ -11,11 +11,11 @@ const view = (state: string) => ({ draft, chain: { orderId: "1", state, sellerNe
   parties: { buyer: { fullName: "Bên Mua", email: "bu***@x.y" }, seller: { fullName: "Bên Bán", email: "se***@x.y" }, arbiter: { fullName: "Trọng Tài", email: "ar***@x.y" } } });
 const message = (seq: number, mine: boolean, text: string) => ({ seq, senderRole: mine ? "Buyer" : "Seller", mine, text, file: null, chainBlock: seq * 10, createdAt: new Date(Date.UTC(2026, 10, 5, 8, seq)).toISOString() });
 
-type Chat = { role: string; state: string; canSend: boolean; messages: ReturnType<typeof message>[]; events: { name: string; blockNumber: number; logIndex: number; addendum?: boolean }[]; addenda?: any[] };
+type Chat = { role: string; state: string; canSend: boolean; messages: any[]; events: { name: string; blockNumber: number; logIndex: number; addendum?: boolean }[]; addenda?: any[]; dispute?: any };
 
 const addendum = (overrides: Record<string, unknown> = {}) => ({ id: "a1", proposerRole: "Seller", mine: false, canDecide: true, amountWei: "2000000000000000", description: "Thêm trang quản trị", acceptanceCriteria: "Đăng nhập được", deliveryDays: 3, status: "Pending", draftId: null, chainBlock: 1, createdAt: "2026-11-05T08:00:00Z", expiresAt: "2026-11-06T08:00:00Z", ...overrides });
 
-async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: () => boolean } = {}) {
+async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: () => boolean; dossier?: unknown } = {}) {
   const asks: string[] = [];
   const posted: unknown[] = [];
   await page.addInitScript(({ wallet }) => {
@@ -40,7 +40,7 @@ async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: (
       asks.push(url.search);
       if (options.fail?.()) return route.fulfill({ status: 500, json: { code: "X", message: "Lỗi" } });
       const after = Number(url.searchParams.get("afterSeq") ?? 0);
-      return route.fulfill({ json: { role: chat.role, state: chat.state, canSend: chat.canSend, latestSeq: chat.messages.length, messages: chat.messages.filter(item => item.seq > after), events: chat.events, addenda: chat.addenda } });
+      return route.fulfill({ json: { role: chat.role, state: chat.state, canSend: chat.canSend, latestSeq: chat.messages.length, messages: chat.messages.filter(item => item.seq > after), events: chat.events, addenda: chat.addenda, dispute: chat.dispute ?? null } });
     }
     if (path.includes("/addenda")) {
       const body = route.request().postDataJSON();
@@ -50,6 +50,15 @@ async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: (
       (chat.addenda ??= []).push(card);
       return route.fulfill({ json: card });
     }
+    if (path.endsWith("/evidence-requests")) {
+      const body = route.request().postDataJSON();
+      posted.push(body);
+      const saved = { seq: chat.messages.length + 1, senderRole: "System", mine: true, text: body.text, file: null, chainBlock: 99, createdAt: "2026-11-05T09:00:00Z",
+        kind: "evidence-request", requestedFrom: body.requestedFrom, dueAt: "2099-01-01T00:00:00Z" };
+      chat.messages.push(saved);
+      return route.fulfill({ json: saved });
+    }
+    if (path.endsWith("/dispute-dossier")) return options.dossier ? route.fulfill({ json: options.dossier }) : route.fulfill({ status: 404, json: { code: "X", message: "Không có" } });
     if (path.endsWith("/chat/read")) return route.fulfill({ status: 204 });
     if (path.endsWith("/chat/unread")) return route.fulfill({ json: [] });
     return route.fulfill({ json: path.endsWith("/health/blockchain") ? network : path.endsWith("/wallets/me") ? { linked: true, address: options.wallet ?? account, chainId: 31337, custodial: false, kycStatus: "VERIFIED" }
@@ -175,4 +184,72 @@ test("extra work is offered only on source code orders", async ({ page }) => {
     await expect(page.getByRole("textbox", { name: "Nội dung tin nhắn" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Đề xuất đơn phát sinh" })).toHaveCount(0);
   } finally { delete (draft as any).productType; }
+});
+
+test("during a dispute the Arbiter only reads, and asks for evidence through a system message with a deadline", async ({ page }) => {
+  const opened = { seq: 1, senderRole: "System", mine: false, text: "Buyer mở tranh chấp. Lý do: File không đúng yêu cầu. Mô tả: Thiếu âm thanh", file: null, chainBlock: 10,
+    createdAt: "2026-11-05T08:00:00Z", kind: "dispute-opened", requestedFrom: null, dueAt: null };
+  const { posted } = await open(page, { role: "Arbiter", state: "Disputed", canSend: false, messages: [opened, message(2, false, "Mình đã giao đủ")], events: [] }, { wallet: arbiter });
+  const log = page.getByRole("log", { name: "Tin nhắn" });
+  await expect(log.getByRole("article", { name: "Tranh chấp đã được mở" })).toContainText("File không đúng yêu cầu");
+  await expect(page.getByText("Arbiter chỉ đọc cuộc trò chuyện")).toBeVisible();
+  await expect(page.getByLabel("Nội dung tin nhắn")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Yêu cầu bổ sung bằng chứng" }).click();
+  const form = page.getByRole("form", { name: "Yêu cầu bổ sung bằng chứng" });
+  await form.getByLabel("cả Buyer và Seller").check();
+  await form.getByLabel("Cần nộp gì").fill("Video chạy thử có âm thanh");
+  await form.getByLabel(/Hạn nộp/).fill("48");
+  await form.getByRole("button", { name: "Gửi yêu cầu" }).click();
+  await expect.poll(() => posted).toEqual([{ requestedFrom: "Both", text: "Video chạy thử có âm thanh", dueHours: 48 }]);
+  const card = log.getByRole("article", { name: "Yêu cầu bổ sung bằng chứng" });
+  await expect(card).toContainText("Gửi tới cả Buyer và Seller");
+  await expect(card).toContainText("Hạn nộp: ");
+});
+
+test("a party sees the Arbiter's evidence request addressed to it", async ({ page }) => {
+  const request = { seq: 1, senderRole: "System", mine: false, text: "Gửi lịch sử commit", file: null, chainBlock: 10, createdAt: "2026-11-05T08:00:00Z",
+    kind: "evidence-request", requestedFrom: "Seller", dueAt: "2099-01-01T00:00:00Z" };
+  await open(page, { role: "Seller", state: "Disputed", canSend: true, messages: [request], events: [] });
+  const card = page.getByRole("article", { name: "Yêu cầu bổ sung bằng chứng" });
+  await expect(card).toContainText("Gửi lịch sử commit");
+  await expect(card).toContainText("nút “Đính kèm”");
+  await expect(page.getByRole("button", { name: "Yêu cầu bổ sung bằng chứng" })).toHaveCount(0);
+});
+
+test("after the ruling is signed, both parties read its reason right after the Resolved event", async ({ page }) => {
+  const dispute = { openedByRole: "Buyer", reason: "wrong_requirements", reasonLabel: "File không đúng yêu cầu", detail: "Thiếu âm thanh", createdAt: "2026-11-05T08:00:00Z",
+    rulingSellerShareBps: 7000, rulingText: "Phần chơi chính đạt, thiếu âm thanh nên Buyer được hoàn 30%.", ruledAt: "2026-11-05T09:00:00Z", rulingMatchesChain: true };
+  await open(page, { role: "Buyer", state: "Resolved", canSend: false, messages: [message(1, true, "Mong Arbiter xem giúp")], dispute,
+    events: [{ name: "Disputed", blockNumber: 5, logIndex: 0 }, { name: "Resolved", blockNumber: 30, logIndex: 0 }] });
+  const log = page.getByRole("log", { name: "Tin nhắn" });
+  const card = log.getByRole("article", { name: "Phán quyết của Arbiter" });
+  await expect(card).toContainText("Seller nhận 70% · Buyer được hoàn 30%");
+  await expect(card).toContainText("thiếu âm thanh nên Buyer được hoàn 30%");
+  await expect(card).not.toContainText("khác tỷ lệ");
+  const thread = await log.innerText();
+  expect(thread.indexOf("Arbiter đã phân xử")).toBeLessThan(thread.indexOf("Phán quyết của Arbiter"));
+});
+
+test("a ruling whose share differs from the chain payment is flagged", async ({ page }) => {
+  const dispute = { openedByRole: "", reason: "", reasonLabel: "Không ghi lý do", detail: "", createdAt: "2026-11-05T08:00:00Z",
+    rulingSellerShareBps: 7000, rulingText: "Chia theo mức độ hoàn thành của bản giao.", ruledAt: "2026-11-05T09:00:00Z", rulingMatchesChain: false };
+  await open(page, { role: "Seller", state: "Resolved", canSend: false, messages: [], dispute, events: [{ name: "Resolved", blockNumber: 30, logIndex: 0 }] });
+  await expect(page.getByRole("article", { name: "Phán quyết của Arbiter" })).toContainText("khác tỷ lệ ghi trong phán quyết");
+});
+
+test("the Arbiter's dossier lists the reason, file hashes against the chain and who downloaded what", async ({ page }) => {
+  const dossier = { state: "Disputed", description: "Làm game", acceptanceCriteria: "Có âm thanh", category: "programming", productType: "source", amountWei: "10000000000000000",
+    deliveryDeadline: 4102444800, reviewWindow: 86400, reviewDeadline: 4102531200, deliveryHash: "0x" + "ab".repeat(32), standardTermsVersion: "2026-11-05", termsHash: "0x" + "ef".repeat(32), jobTitle: "Game 2D",
+    dispute: { openedByRole: "Buyer", reason: "wrong_requirements", reasonLabel: "File không đúng yêu cầu", detail: "Thiếu âm thanh", createdAt: "2026-11-05T08:00:00Z", rulingSellerShareBps: null, rulingText: null, ruledAt: null },
+    files: [{ id: "f1", kind: "product", fileName: "game.zip", length: 3, sha256: "0x" + "ab".repeat(32), uploadedByRole: "Seller", createdAt: "2026-11-05T07:00:00Z", matchesDeliveryHash: true }],
+    downloads: [{ fileName: "game.zip", kind: "product", role: "Buyer", downloadedAt: "2026-11-05T07:30:00Z" }],
+    events: [{ name: "Disputed", blockNumber: 12, transactionHash: "0x01", blockTimestamp: 1762329600 }], addenda: [], messageCount: 3, evidenceRequestCount: 1 };
+  await open(page, { role: "Arbiter", state: "Disputed", canSend: false, messages: [], events: [] }, { wallet: arbiter, dossier });
+  const panel = page.getByRole("region", { name: "Hồ sơ tranh chấp" });
+  await expect(panel).toContainText("Buyer · File không đúng yêu cầu");
+  await expect(panel).toContainText("khớp hash bàn giao trên chain");
+  await expect(panel).toContainText("Buyer tải game.zip");
+  await expect(panel).toContainText("Từ yêu cầu trên sàn: Game 2D");
+  await expect(panel).toContainText("3 tin, trong đó 1 yêu cầu bổ sung bằng chứng");
 });

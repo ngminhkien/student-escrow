@@ -6,6 +6,7 @@ import type { Addendum, ChatFile, ChatMessage, OrderView, ProposeAddendumRequest
 import { Icon } from "../../shared/ui/Icon";
 import { useOrderChat } from "./useOrderChat";
 import { AddendumCard, AddendumForm } from "./OrderAddenda";
+import { EvidenceRequestForm, RulingCard, SystemMessageCard } from "./OrderDispute";
 
 const MAX_TEXT = 2000;
 const MAX_FILE_BYTES = 5_000_000;
@@ -18,14 +19,14 @@ const eventText: Record<string, string> = {
   Deposited: "Buyer đã ký quỹ. Tiền đang được khóa trong hợp đồng.",
   Delivered: "Seller đã xác nhận bàn giao.",
   Released: "Đơn hoàn thành. Tiền đã được chuyển cho Seller.",
-  Disputed: "Tranh chấp đã mở. Arbiter có thể đọc và trả lời trong cuộc trò chuyện này.",
+  Disputed: "Tranh chấp đã mở. Arbiter đọc cuộc trò chuyện này và có thể yêu cầu hai bên bổ sung bằng chứng.",
   Resolved: "Arbiter đã phân xử.",
   Refunded: "Tiền đã được hoàn cho Buyer."
 };
 const clock = (value: string) => new Date(value).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 const sizeText = (bytes: number) => bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-type Entry = { key: string; block: number; rank: number; order: number; message?: ChatMessage; system?: string; addendum?: Addendum };
+type Entry = { key: string; block: number; rank: number; order: number; message?: ChatMessage; system?: string; addendum?: Addendum; ruling?: boolean };
 
 export default function OrderChat({ token, view, onFilesChanged }: { token: string; view: OrderView; onFilesChanged: () => void }) {
   const chat = useOrderChat(token, view.draft.id);
@@ -42,8 +43,11 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
     const system = chat.events.filter(item => eventText[item.name]).map(item => ({ key: `e${item.blockNumber}-${item.logIndex}`, block: item.blockNumber, rank: 0, order: item.logIndex, system: (item.addendum ? "Đơn phát sinh: " : "") + eventText[item.name] }));
     const messages = chat.messages.map(message => ({ key: `m${message.seq}`, block: message.chainBlock, rank: 1, order: Date.parse(message.createdAt), message }));
     const cards = chat.addenda.map(addendum => ({ key: `a${addendum.id}`, block: addendum.chainBlock, rank: 1, order: Date.parse(addendum.createdAt), addendum }));
-    return [...system, ...messages, ...cards].sort((left, right) => left.block - right.block || left.rank - right.rank || left.order - right.order);
-  }, [chat.events, chat.messages, chat.addenda]);
+    // The ruling follows the order's own Resolved event: the written reason, then the chain's settlement.
+    const resolved = chat.events.find(item => item.name === "Resolved" && !item.addendum);
+    const ruling = chat.state === "Resolved" && resolved && chat.dispute?.rulingText ? [{ key: "ruling", block: resolved.blockNumber, rank: 0, order: resolved.logIndex + 0.5, ruling: true }] : [];
+    return [...system, ...ruling, ...messages, ...cards].sort((left, right) => left.block - right.block || left.rank - right.rank || left.order - right.order);
+  }, [chat.events, chat.messages, chat.addenda, chat.state, chat.dispute]);
   const lastKey = entries[entries.length - 1]?.key;
 
   useLayoutEffect(() => {
@@ -73,7 +77,10 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
   const canAttach = open && chat.role !== "Arbiter" && ATTACH_STATES.includes(chat.state) && view.termsMatch && view.syncStatus === "Ready" && evidenceCount < 5;
   const canPropose = open && (chat.role === "Buyer" || chat.role === "Seller") && chat.state === "Funded" && !view.draft.parentDraftId && view.draft.productType !== "document" && view.termsMatch && view.syncStatus === "Ready";
   const trimmed = text.trim();
-  const readOnlyNote = chat.role === "Arbiter" ? "Đơn đã được phân xử. Cuộc trò chuyện chỉ còn để đọc." : "Đơn đã kết thúc. Cuộc trò chuyện chỉ còn để đọc.";
+  const arbiterActive = chat.role === "Arbiter" && chat.state === "Disputed" && view.syncStatus === "Ready";
+  const readOnlyNote = chat.role !== "Arbiter" ? "Đơn đã kết thúc. Cuộc trò chuyện chỉ còn để đọc."
+    : chat.state === "Disputed" ? "Arbiter chỉ đọc cuộc trò chuyện. Cần thêm thông tin thì dùng “Yêu cầu bổ sung bằng chứng”; hệ thống ghi yêu cầu kèm hạn nộp."
+    : "Đơn đã được phân xử. Cuộc trò chuyện chỉ còn để đọc.";
 
   async function deliver(action: () => Promise<void>) {
     setSending(true);
@@ -145,8 +152,12 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
         {chat.hasOlder && <button type="button" className="secondary compact-button chat-older" onClick={older}>Xem tin cũ hơn</button>}
         {chat.loading && <p role="status" className="muted">Đang tải tin nhắn…</p>}
         {!chat.loading && !entries.length && !chat.error && <p className="muted chat-empty">Chưa có tin nhắn. Hãy trao đổi yêu cầu ngay tại đây để có căn cứ khi cần phân xử.</p>}
-        {entries.map(entry => entry.addendum
+        {entries.map(entry => entry.ruling && chat.dispute
+          ? <RulingCard key={entry.key} dispute={chat.dispute} />
+          : entry.addendum
           ? <AddendumCard key={entry.key} item={entry.addendum} busy={sending} decide={accept => void deliver(() => chat.decide(entry.addendum!.id, accept))} />
+          : entry.message?.senderRole === "System"
+          ? <SystemMessageCard key={entry.key} message={entry.message} role={chat.role} />
           : entry.message
           ? <div key={entry.key} className={entry.message.mine ? "chat-row mine" : "chat-row"}>
               <div className="chat-bubble">
@@ -161,6 +172,11 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
       {hasNew && <button type="button" className="secondary compact-button chat-new" onClick={toBottom}>Có tin mới</button>}
     </div>
     {canPropose && <AddendumForm busy={sending} propose={propose} />}
+    {arbiterActive && <EvidenceRequestForm busy={sending} submit={input => {
+      let failed = false;
+      return deliver(async () => { try { await chat.askEvidence(input); } catch (error) { failed = true; throw error; } })
+        .then(() => { if (failed) throw new Error("not sent"); });
+    }} />}
     {failure && <p className="banner" role="alert">{failure}</p>}
     {open
       ? <form className="chat-composer" onSubmit={submit}>

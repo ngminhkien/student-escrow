@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { decideAddendum, getChat, getChatUnread, markChatRead, proposeAddendum, sendChatMessage } from "../../services/orders";
+import { decideAddendum, getChat, getChatUnread, markChatRead, proposeAddendum, requestEvidence, sendChatMessage } from "../../services/orders";
 import { errorMessage } from "../../wallet";
-import type { Addendum, ChatEvent, ChatMessage, ChatPage, ProposeAddendumRequest } from "../../domain/types";
+import type { Addendum, ChatEvent, ChatMessage, ChatPage, DisputeCase, EvidenceRequest, ProposeAddendumRequest } from "../../domain/types";
 
 export const CHAT_POLL_MS = 3000;
 const CHAT_MAX_BACKOFF_MS = 30000;
 const CHAT_PAGE_SIZE = 100;
 const UNREAD_POLL_MS = 15000;
 
-type ChatState = { role: string; state: string; canSend: boolean; messages: ChatMessage[]; events: ChatEvent[]; addenda: Addendum[]; loading: boolean; error: string };
-const initial: ChatState = { role: "", state: "", canSend: false, messages: [], events: [], addenda: [], loading: true, error: "" };
+type ChatState = { role: string; state: string; canSend: boolean; messages: ChatMessage[]; events: ChatEvent[]; addenda: Addendum[]; dispute: DisputeCase | null; loading: boolean; error: string };
+const initial: ChatState = { role: "", state: "", canSend: false, messages: [], events: [], addenda: [], dispute: null, loading: true, error: "" };
 
 const merge = (current: ChatMessage[], incoming: ChatMessage[]) => {
   if (!incoming.length) return current;
@@ -65,7 +65,7 @@ export function useOrderChat(token: string, id: string) {
         if (stopped) return;
         absorb(page.messages);
         backlog = forward && page.messages.length === CHAT_PAGE_SIZE;
-        setChat(previous => ({ role: page.role, state: page.state, canSend: page.canSend, messages: merge(previous.messages, page.messages), events: page.events, addenda: page.addenda ?? [], loading: false, error: "" }));
+        setChat(previous => ({ role: page.role, state: page.state, canSend: page.canSend, messages: merge(previous.messages, page.messages), events: page.events, addenda: page.addenda ?? [], dispute: page.dispute ?? null, loading: false, error: "" }));
         delay = CHAT_POLL_MS;
         if (lastSeq.current > markedSeq.current) {
           markedSeq.current = lastSeq.current;
@@ -118,7 +118,14 @@ export function useOrderChat(token: string, id: string) {
     wake.current();
   }, [token, id]);
 
-  return { ...chat, hasOlder, send, loadOlder, propose, decide };
+  const askEvidence = useCallback(async (input: EvidenceRequest) => {
+    const saved = await requestEvidence(token, id, input);
+    absorb([saved]);
+    setChat(previous => ({ ...previous, messages: merge(previous.messages, [saved]) }));
+    wake.current();
+  }, [token, id, absorb]);
+
+  return { ...chat, hasOlder, send, loadOlder, propose, decide, askEvidence };
 }
 
 export function useChatUnread(token: string) {

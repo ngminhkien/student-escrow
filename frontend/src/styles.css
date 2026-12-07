@@ -877,6 +877,23 @@ tr.selected { background: #f0f0f0; }
 .addendum-card header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .addendum-card p { margin: 0; }
 .addendum-card .button { justify-self: start; }
+.dispute-card { align-self: center; width: min(92%, 560px); padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid #b45309; border-radius: 10px; background: #fffbeb; display: grid; gap: 6px; }
+.dispute-card.ruling { border-left-color: #1d4ed8; background: #eff6ff; }
+.dispute-card header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.dispute-card p { margin: 0; }
+.dispute-due { font-weight: 600; }
+.dispute-due.overdue { color: #b91c1c; }
+.evidence-form, .dispute-form { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; margin: 8px 0; }
+.evidence-form fieldset { display: flex; flex-wrap: wrap; gap: 4px 16px; border: 0; padding: 0; margin: 0; }
+.evidence-form legend { font-weight: 600; margin-bottom: 4px; }
+.dispute-form h3 { margin: 0; }
+.order-dossier { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
+.order-dossier h3 { margin-top: 0; }
+.order-dossier h4 { margin: 14px 0 6px; font-size: 14px; }
+.dossier-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.dossier-terms { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.dossier-terms dd { margin: 0; }
+.dossier-warn { color: #b91c1c; }
 .addendum-terms { font-weight: 600; }
 .addendum-form { display: grid; gap: 10px; margin-top: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
 .addendum-form h4, .addendum-form p { margin: 0; }

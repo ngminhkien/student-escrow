@@ -89,6 +89,13 @@ public sealed class CustodialChainService(StudentEscrowDbContext db, IOrderServi
             case "resolve":
                 if (request.SellerShareBps is not (>= 0 and <= 10000))
                     throw new ApplicationError("INVALID_SHARE", "Tỷ lệ Seller phải từ 0 đến 100%.", 400);
+                // Plan 4.9: no ruling without a written reason, and the money follows the share the reason states.
+                var ruling = await db.Set<DisputeCase>().AsNoTracking().Where(item => item.DraftId == draftId)
+                    .Select(item => new { item.RulingText, item.RulingSellerShareBps }).SingleOrDefaultAsync(ct);
+                if (string.IsNullOrWhiteSpace(ruling?.RulingText))
+                    throw new ApplicationError("RULING_REQUIRED", "Ghi lý do phân xử trước khi ký phân xử.", 409);
+                if (ruling.RulingSellerShareBps != request.SellerShareBps)
+                    throw new ApplicationError("RULING_SHARE_MISMATCH", "Tỷ lệ ký khác tỷ lệ đã ghi trong phán quyết. Ghi lại phán quyết.", 409);
                 return new(await Send(wallet, contract, BigInteger.Zero, EscrowCalls.Encode("resolveDispute(uint256,uint256)", id, request.SellerShareBps.Value), ct));
             default: throw new ApplicationError("INVALID_ACTION", "Thao tác không hợp lệ.", 400);
         }

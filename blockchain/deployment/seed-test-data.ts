@@ -99,7 +99,10 @@ try {
         await act(to, "deliver"); await state("Delivered");
       },
       confirm: async () => { await act(from, "confirm"); await state("Completed"); },
-      dispute: async () => { await act(from, "dispute"); await state("Disputed"); } };
+      dispute: async (reason: string, detail: string) => {
+        await request(`/orders/${id}/dispute`, from.token, "POST", { reason, detail });
+        await act(from, "dispute"); await state("Disputed");
+      } };
   };
   const report: string[] = [];
   const note = (state: string, item: { id: string; title: string }, use: string) => report.push(`${state.padEnd(10)} ${item.title} -> ${use} (/orders/${item.id})`);
@@ -120,7 +123,7 @@ try {
   note("Delivered", delivered, "Buyer xác nhận hoặc mở tranh chấp");
 
   const disputed = await order(buyer2, seller2, 120_000n, "Game 2D né chướng ngại vật bằng Unity (đang tranh chấp)", "Chạy được trên Windows; có điểm số; có âm thanh");
-  await disputed.create(); await disputed.accept(); await disputed.fund(); await disputed.deliver(); await disputed.dispute();
+  await disputed.create(); await disputed.accept(); await disputed.fund(); await disputed.deliver(); await disputed.dispute("wrong_requirements", "Bản giao không có âm thanh và không lưu điểm cao như tiêu chí nghiệm thu.");
   await request(`/orders/${disputed.id}/chat`, buyer2.token, "POST", { text: "Bản giao không có âm thanh và không lưu điểm cao như tiêu chí." });
   note("Disputed", disputed, "GĐ 7 tranh chấp qua chat, Admin phân xử");
 

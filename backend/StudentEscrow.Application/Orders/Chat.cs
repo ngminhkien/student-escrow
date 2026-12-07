@@ -12,11 +12,12 @@ public sealed class MarkChatReadRequest
 }
 
 public sealed record ChatFileView(Guid Id, string FileName, long Length);
-public sealed record ChatMessageView(long Seq, string SenderRole, bool Mine, string Text, ChatFileView? File, long ChainBlock, DateTimeOffset CreatedAt);
+public sealed record ChatMessageView(long Seq, string SenderRole, bool Mine, string Text, ChatFileView? File, long ChainBlock, DateTimeOffset CreatedAt,
+    string? Kind = null, string? RequestedFrom = null, DateTimeOffset? DueAt = null);
 // Taken from the verified chain journal on every read, so a person cannot post one.
 public sealed record ChatEventView(string Name, long BlockNumber, int LogIndex, bool Addendum);
 public sealed record ChatPage(string Role, string State, bool CanSend, long LatestSeq, IReadOnlyList<ChatMessageView> Messages, IReadOnlyList<ChatEventView> Events,
-    IReadOnlyList<AddendumView> Addenda);
+    IReadOnlyList<AddendumView> Addenda, DisputeView? Dispute = null);
 public sealed record ChatUnreadView(Guid DraftId, int Count);
 
 public static class ChatRules
@@ -34,8 +35,8 @@ public static class ChatRules
     // The Arbiter stays out of the parties' conversation until it is called in.
     public static bool CanRead(string role, string state) => role != Arbiter || state is "Disputed" or "Resolved";
 
-    public static bool CanSend(string role, string state) =>
-        role == Arbiter ? state == "Disputed" : !Finished.Contains(state);
+    // D11: the Arbiter only reads; it asks for evidence through a system message instead (DisputeRules).
+    public static bool CanSend(string role, string state) => role != Arbiter && !Finished.Contains(state);
 
     // Related orders share one room, which stays open while any of them still allows it.
     public static bool CanRead(string role, IEnumerable<string> states) => states.Any(state => CanRead(role, state));

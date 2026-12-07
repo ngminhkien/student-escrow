@@ -12,6 +12,7 @@ import { Icon } from "../../shared/ui/Icon";
 import OrderRules from "./OrderRules";
 import OrderRisk from "./OrderRisk";
 import OrderChat from "./OrderChat";
+import OrderDossier from "./OrderDossier";
 import { sameAddress } from "../../domain/rules";
 import { isAdminAccount } from "../../domain/access";
 import { Copyable } from "../../shared/ui/CopyButton";
@@ -57,6 +58,7 @@ export default function OrderDetail(props: OrdersProps & { view: OrderView; onRe
       <div className="summary-terms"><h3>Tiêu chí nghiệm thu</h3><p className="pre-wrap">{draft.acceptanceCriteria}</p></div>
       <details><summary>Các bên tham gia</summary><dl>{(["buyer", "seller", "arbiter"] as const).map(role => <div key={role}><dt>{role === "buyer" ? "Buyer" : role === "seller" ? "Seller" : "Arbiter"}</dt><dd>{view.parties?.[role] && <>{view.parties[role]!.fullName} · {view.parties[role]!.maskedEmail}<br /></>}<Copyable value={draft[role]} label={`ví ${role === "buyer" ? "Buyer" : role === "seller" ? "Seller" : "Arbiter"}`} /></dd></div>)}</dl></details>
       {draft.isWithdrawal && <p className="banner" role="note">Đơn rút tiền: người dùng bán ETH cho Kế toán để nhận VND. Không có file bàn giao; hash bàn giao là SHA-256 của mã giao dịch ngân hàng.</p>}
+      {sameAddress(draft.arbiter, props.account) && ["Disputed", "Resolved"].includes(view.chain?.state ?? "") && <OrderDossier token={props.session.accessToken} orderId={draft.id} revision={`${view.chain?.state}|${view.files.length}|${props.revision}`} />}
       {isAdminAccount(props.session) && !draft.isWithdrawal && <OrderRisk token={props.session.accessToken} orderId={draft.id} state={view.chain?.state ?? "Draft"} isArbiter={sameAddress(draft.arbiter, props.account)} />}
       <OrderRules />
     </aside></div>

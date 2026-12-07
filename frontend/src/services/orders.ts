@@ -1,5 +1,5 @@
 import { api, downloadFile } from "../infrastructure/http/client";
-import type { Addendum, ProposeAddendumRequest, Arbiter, ChainEvent, ChatMessage, ChatPage, ChatUnread, CreateOrderRequest, OrderAction, OrderFile, OrderView, PartyLookup, StandardTerms } from "../domain/types";
+import type { DisputeDossier, DisputeCase, DisputeReason, EvidenceRequest, Addendum, ProposeAddendumRequest, Arbiter, ChainEvent, ChatMessage, ChatPage, ChatUnread, CreateOrderRequest, OrderAction, OrderFile, OrderView, PartyLookup, StandardTerms } from "../domain/types";
 
 const segment = (id: string) => encodeURIComponent(id);
 const offset = (skip: number) => Math.max(0, Math.floor(Number.isFinite(skip) ? skip : 0));
@@ -23,5 +23,9 @@ export function getChat(token: string, id: string, cursor: { afterSeq?: number; 
 export const sendChatMessage = (token: string, id: string, input: { text?: string; fileId?: string }, signal?: AbortSignal): Promise<ChatMessage> => api(`/orders/${segment(id)}/chat`, token, "POST", input, signal);
 export const proposeAddendum = (token: string, id: string, input: ProposeAddendumRequest): Promise<Addendum> => api(`/orders/${segment(id)}/addenda`, token, "POST", input);
 export const decideAddendum = (token: string, id: string, addendumId: string, accept: boolean): Promise<Addendum> => api(`/orders/${segment(id)}/addenda/${segment(addendumId)}/decision`, token, "POST", { accept });
+export const openDispute = (token: string, id: string, input: { reason: DisputeReason; detail: string }): Promise<DisputeCase> => api(`/orders/${segment(id)}/dispute`, token, "POST", input);
+export const requestEvidence = (token: string, id: string, input: EvidenceRequest): Promise<ChatMessage> => api(`/orders/${segment(id)}/evidence-requests`, token, "POST", input);
+export const recordRuling = (token: string, id: string, input: { sellerShareBps: number; text: string }): Promise<DisputeCase> => api(`/orders/${segment(id)}/ruling`, token, "POST", input);
+export const getDisputeDossier = (token: string, id: string, signal?: AbortSignal): Promise<DisputeDossier> => api(`/orders/${segment(id)}/dispute-dossier`, token, "GET", undefined, signal);
 export const markChatRead = (token: string, id: string, seq: number, signal?: AbortSignal): Promise<void> => api(`/orders/${segment(id)}/chat/read`, token, "POST", { seq }, signal);
 export const getChatUnread = (token: string, signal?: AbortSignal): Promise<ChatUnread[]> => api("/orders/chat/unread", token, "GET", undefined, signal);

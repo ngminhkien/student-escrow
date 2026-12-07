@@ -10,6 +10,7 @@ const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
 const password = "123456";
 const adminEmail = process.env.ESCROW_ADMIN_EMAIL ?? "custody.admin@example.test";
+const adminPassword = process.env.ESCROW_ADMIN_PASSWORD ?? password;
 const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF");
 
@@ -34,7 +35,7 @@ function report(label: string, values: number[]) {
 const connection = await network.create();
 try {
   const { ethers } = connection;
-  const admin = (await request("/auth/login", undefined, "POST", { email: adminEmail, password })).accessToken as string;
+  const admin = (await request("/auth/login", undefined, "POST", { email: adminEmail, password: adminPassword })).accessToken as string;
   const run = randomUUID();
   async function register(role: string) {
     const email = `chat.${run}.${role}@example.test`;
@@ -111,20 +112,37 @@ try {
   assert.equal((await read(id, seller.token, `?afterSeq=${attached.seq - 1}`)).messages[0].file.id, evidence.id);
   console.log("PASS a party attaches its own evidence file");
 
+  const opened = await request(`/orders/${id}/dispute`, buyer.token, "POST", { reason: "broken_or_missing", detail: "File chạy lỗi khi mở trang chủ" });
+  assert.equal(opened.reasonLabel, "File lỗi hoặc thiếu");
   await act(id, buyer.token, "dispute"); await reach(id, "Disputed");
   page = await read(id, arbiter.token);
   assert.equal(page.role, "Arbiter");
-  assert.equal(page.messages.length, 4);
-  assert.equal((await request("/orders/chat/unread", arbiter.token)).find((row: any) => row.draftId === id).count, 4);
-  assert.equal((await say(id, arbiter.token, "Tôi đã vào, hai bên gửi bằng chứng.")).senderRole, "Arbiter");
+  assert.equal(page.canSend, false);
+  assert.equal(page.messages.length, 5);
+  assert.equal(page.dispute.reason, "broken_or_missing");
+  assert.equal(page.messages.at(-1).kind, "dispute-opened");
+  assert.equal((await request("/orders/chat/unread", arbiter.token)).find((row: any) => row.draftId === id).count, 5);
+  assert.equal(code(await request(`/orders/${id}/chat`, arbiter.token, "POST", { text: "Tôi đã vào" }, 403)), "ARBITER_READ_ONLY");
+  await request(`/orders/${id}/evidence-requests`, buyer.token, "POST", { requestedFrom: "Seller", text: "Gửi log lỗi", dueHours: 24 }, 403);
+  const asked = await request(`/orders/${id}/evidence-requests`, arbiter.token, "POST", { requestedFrom: "Seller", text: "Gửi ảnh trang chủ chạy được", dueHours: 24 });
+  assert.equal(asked.senderRole, "System");
+  assert.equal(asked.requestedFrom, "Seller");
+  assert.ok(asked.dueAt);
+  assert.equal(code(await request(`/orders/${id}/actions`, arbiter.token, "POST", { action: "resolve", sellerShareBps: 5000 }, 409)), "RULING_REQUIRED");
+  await request(`/orders/${id}/ruling`, arbiter.token, "POST", { sellerShareBps: 5000, text: "Đã xem bằng chứng của hai bên; chia theo mức độ đạt tiêu chí." });
+  const dossier = await request(`/orders/${id}/dispute-dossier`, arbiter.token);
+  assert.equal(dossier.dispute.reason, "broken_or_missing");
+  assert.ok(dossier.files.some((file: any) => file.fileName === "bang-chung.pdf"));
+  await request(`/orders/${id}/dispute-dossier`, buyer.token, "GET", undefined, 403);
   await act(id, arbiter.token, "resolve", 5000); await reach(id, "Resolved");
+  assert.equal((await read(id, buyer.token)).dispute.rulingMatchesChain, true);
   page = await read(id, buyer.token);
   assert.equal(page.canSend, false);
   assert.equal(page.events.at(-1).name, "Resolved");
   assert.equal(code(await request(`/orders/${id}/chat`, buyer.token, "POST", { text: "Muộn rồi" }, 409)), "CHAT_READ_ONLY");
-  assert.equal(code(await request(`/orders/${id}/chat`, arbiter.token, "POST", { text: "Muộn rồi" }, 409)), "CHAT_READ_ONLY");
-  assert.equal((await read(id, arbiter.token)).messages.length, 5);
-  console.log("PASS the Arbiter joins at the dispute, and a resolved order is read only");
+  assert.equal(code(await request(`/orders/${id}/chat`, arbiter.token, "POST", { text: "Muộn rồi" }, 403)), "ARBITER_READ_ONLY");
+  assert.equal((await read(id, arbiter.token)).messages.length, 6);
+  console.log("PASS the Arbiter reads from the dispute and asks for evidence only as a system message; a resolved order is read only");
 
   const active = await draft("Trang giới thiệu cho câu lạc bộ");
   await fund(active);

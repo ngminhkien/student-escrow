@@ -266,6 +266,9 @@ try {
   await waitState(disputed, "Disputed");
   await act(disputed, buyer.token, "resolve", 409, 7000);
   await act(disputed, arbiter.token, "resolve", 400, 10001);
+  await act(disputed, arbiter.token, "resolve", 409, 7000);
+  await request(`/orders/${disputed}/ruling`, arbiter.token, "POST", { sellerShareBps: 7000, text: "Đã xem bằng chứng của hai bên; chia theo mức độ đạt tiêu chí." });
+  await act(disputed, arbiter.token, "resolve", 409, 6000);
   await act(disputed, arbiter.token, "resolve", 200, 7000);
   await waitState(disputed, "Resolved");
   await new Promise(resolve => setTimeout(resolve, 500));

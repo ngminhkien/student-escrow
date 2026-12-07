@@ -230,9 +230,15 @@ test("Real UI/API/SQL/chain: roles, KYC, files, settlement, wrong wallet/network
   await seller.page.getByRole("button", { name: "Xác nhận đã gửi code", exact: true }).click();
   await expect(buyer.page.getByTestId("order-state")).toHaveText("Đã bàn giao");
   await buyer.page.getByRole("button", { name: "Mở tranh chấp", exact: true }).click();
+  const disputeForm = buyer.page.getByRole("form", { name: "Mở tranh chấp" });
+  await disputeForm.getByLabel("Lý do").selectOption("wrong_requirements");
+  await disputeForm.getByLabel("Mô tả vấn đề").fill("Sản phẩm thiếu tiêu chí đã thỏa thuận");
+  await disputeForm.getByRole("button", { name: "Xác nhận mở tranh chấp" }).click();
   await expect(buyer.page.getByTestId("order-state")).toHaveText("Đang tranh chấp");
   await openOrder(arbiter.page, disputed);
   await arbiter.page.getByLabel("Phần Seller được hưởng (%)", { exact: true }).fill("70");
+  await expect(arbiter.page.getByRole("button", { name: "Phân xử và thanh toán", exact: true })).toBeDisabled();
+  await arbiter.page.getByLabel("Lý do phân xử", { exact: true }).fill("Bản giao đạt phần lớn tiêu chí, thiếu một phần nhỏ.");
   await arbiter.page.getByRole("button", { name: "Phân xử và thanh toán", exact: true }).click();
   await expect(arbiter.page.getByTestId("order-state")).toHaveText("Đã phân xử");
   await expect(arbiter.page.getByLabel("Kết quả thanh toán").getByText("0.00693 ETH", { exact: true })).toBeVisible();

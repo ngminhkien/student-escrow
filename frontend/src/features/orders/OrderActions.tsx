@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from "react";
-import { getOrder, runOrderAction } from "../../services/orders";
+import { getOrder, openDispute, recordRuling, runOrderAction } from "../../services/orders";
+import { DisputeForm } from "./OrderDispute";
 import Money from "../../shared/ui/Money";
 import { formatVnd } from "../../domain/money";
 import { health } from "../../services/health";
@@ -20,6 +21,8 @@ export default function OrderActions({ session, account, canSign, network, chain
   const [percent, setPercent] = useState("70");
   const [actionError, setActionError] = useState("");
   const [termsAgreed, setTermsAgreed] = useState(false);
+  const [disputing, setDisputing] = useState(false);
+  const [rulingText, setRulingText] = useState("");
   const errorRegion = useRef<HTMLDivElement>(null);
   const allowed = actions(view, account, network, chainTime);
   const draft = view.draft;
@@ -164,12 +167,28 @@ export default function OrderActions({ session, account, canSign, network, chain
       {view.chain?.state === "Delivered" && !view.deliveryFileMatchesChain && <p className="banner">Hash bàn giao trên chain chưa khớp {z} lưu trên hệ thống. Kiểm tra file hoặc mở tranh chấp trong hạn.</p>}
       {allowed.resolve && <div className="resolution"><label>Phần Seller được hưởng (%)<input type="number" min={0} max={100} step="0.01" value={percent} onChange={e => setPercent(e.target.value)} /></label>
         {preview && <p>Buyer hoàn {formatVnd(preview.buyer)} · Seller thực nhận {formatVnd(preview.seller)} · Phí {formatVnd(preview.fee)} <span className="small muted">({eth(preview.buyer.toString())} / {eth(preview.seller.toString())} / {eth(preview.fee.toString())} ETH)</span></p>}
-        {button("resolve", "Phân xử và thanh toán")}</div>}
-      {view.chain?.state === "Disputed" && !sameAddress(account, draft.arbiter) && <p>Đang chờ Arbiter của đơn phân xử. Buyer/Seller có thể bổ sung bằng chứng.</p>}
+        <label>Lý do phân xử<textarea rows={4} maxLength={2000} value={rulingText} placeholder="Tiêu chí nào đạt, tiêu chí nào chưa, căn cứ vào bằng chứng nào. Hai bên sẽ thấy lý do này trong cuộc trò chuyện." onChange={e => setRulingText(e.target.value)} /></label>
+        {rulingText.trim().length < 20 && <p className="small muted">Ghi lý do ít nhất 20 ký tự trước khi phân xử.</p>}
+        <button disabled={disabled || rulingText.trim().length < 20} onClick={() => void run("Phân xử và thanh toán", async () => {
+          // The reason is written first with the same share, then signed; the backend refuses a custodial resolve without it.
+          setActionError("");
+          try { await recordRuling(session.accessToken, draft.id, { sellerShareBps: Number(shareBps(percent)), text: rulingText.trim() }); }
+          catch (failure) { if (mounted.current) setActionError(errorMessage(failure)); throw failure; }
+          await transact("resolve");
+        }, { inlineError: true })}>Phân xử và thanh toán</button></div>}
+      {view.chain?.state === "Disputed" && !sameAddress(account, draft.arbiter) && <p>Đang chờ Arbiter của đơn phân xử. Gửi bằng chứng trong cuộc trò chuyện của đơn, nhất là khi Arbiter yêu cầu bổ sung.</p>}
+      {disputing && allowed.dispute && <DisputeForm busy={disabled} onCancel={() => setDisputing(false)} onSubmit={(reason, detail) => void run("Mở tranh chấp", async () => {
+        // The reason is saved first; if the signature then fails, a retry finds it there and only signs again.
+        setActionError("");
+        try { await openDispute(session.accessToken, draft.id, { reason, detail }); }
+        catch (failure) { if (mounted.current) setActionError(errorMessage(failure)); throw failure; }
+        await transact("dispute");
+        if (mounted.current) setDisputing(false);
+      }, { inlineError: true })} />}
       <div className="row secondary-order-actions">
         {(buyer || seller) && <button className="secondary" disabled={disabled || !allowed.dispute}
           title={allowed.dispute ? "" : view.chain?.state === "Disputed" ? "Đơn đang tranh chấp." : view.chain?.state === "Delivered" ? "Đã hết hạn phản hồi hoặc đơn chưa sẵn sàng." : "Chỉ mở tranh chấp sau khi Seller xác nhận bàn giao trên chain."}
-          onClick={() => void run("Mở tranh chấp", () => transact("dispute"), { inlineError: true })}>Mở tranh chấp</button>}
+          onClick={() => { setActionError(""); setDisputing(true); }}>Mở tranh chấp</button>}
         {buyer && <button className="secondary" disabled={disabled || !allowed.refund}
           title={allowed.refund ? "" : "Chỉ hoàn tiền khi đã quá hạn giao và Seller chưa bàn giao."}
           onClick={() => void run("Hoàn tiền do quá hạn giao", () => transact("refund"), { inlineError: true })}>Hoàn tiền do quá hạn giao</button>}

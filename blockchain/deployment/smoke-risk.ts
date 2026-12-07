@@ -8,6 +8,7 @@ const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
 const password = "123456";
 const adminEmail = process.env.ESCROW_ADMIN_EMAIL ?? "custody.admin@example.test";
+const adminPassword = process.env.ESCROW_ADMIN_PASSWORD ?? password;
 const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 const zip = Buffer.from("UEsDBBQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAaW5kZXguaHRtbDwhZG9jdHlwZSBodG1sPjxoMT5TdHVkZW50RXNjcm93IGRlbW88L2gxPlBLAQIUABQAAAAAAKGYRl1YeXccKgAAACoAAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsFBgAAAAABAAEAOAAAAFIAAAAAAA==", "base64");
 
@@ -24,7 +25,7 @@ async function request(path: string, token?: string, method = "GET", body?: unkn
 const connection = await network.create();
 try {
   const { ethers } = connection;
-  const admin = (await request("/auth/login", undefined, "POST", { email: adminEmail, password })).accessToken as string;
+  const admin = (await request("/auth/login", undefined, "POST", { email: adminEmail, password: adminPassword })).accessToken as string;
   const run = randomUUID();
   async function register(role: string) {
     const email = `risk.${run}.${role}@example.test`;
@@ -67,6 +68,7 @@ try {
   async function resolved(sellerShareBps: number, category?: string) {
     const id = await funded(100n, category);
     await act(id, buyer.token, "dispute"); await reach(id, "Disputed");
+    await request(`/orders/${id}/ruling`, arbiter.token, "POST", { sellerShareBps, text: "Đã xem bằng chứng của hai bên; chia theo mức độ đạt tiêu chí." });
     await act(id, arbiter.token, "resolve", sellerShareBps); await reach(id, "Resolved");
   }
   async function completed(category?: string) {

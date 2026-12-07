@@ -146,6 +146,11 @@ test("mocked dispute opens only after on-chain delivery and cannot be submitted 
   await page.getByRole("button", { name: "Xác nhận đã gửi code", exact: true }).click();
   await expect(dispute).toBeEnabled();
   await dispute.click();
+  const form = page.getByRole("form", { name: "Mở tranh chấp" });
+  await expect(form.getByRole("button", { name: "Xác nhận mở tranh chấp" })).toBeDisabled();
+  await form.getByLabel("Lý do").selectOption("broken_or_missing");
+  await form.getByLabel("Mô tả vấn đề").fill("File ZIP mở ra bị lỗi");
+  await form.getByRole("button", { name: "Xác nhận mở tranh chấp" }).click();
   await expect(page.getByTestId("order-state")).toHaveText("Đang tranh chấp");
   await expect(dispute).toBeDisabled();
   expect(fixture.calls.map(call => call.method)).toEqual(["markDelivered", "raiseDispute"]);

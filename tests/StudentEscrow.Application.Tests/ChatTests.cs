@@ -25,7 +25,7 @@ public sealed class ChatRulesTests
     [InlineData("Arbiter", "Funded", false, false)]
     [InlineData("Arbiter", "Delivered", false, false)]
     [InlineData("Arbiter", "Completed", false, false)]
-    [InlineData("Arbiter", "Disputed", true, true)]
+    [InlineData("Arbiter", "Disputed", true, false)]
     [InlineData("Arbiter", "Resolved", true, false)]
     public void AccessFollowsTheRoleAndTheOrderState(string role, string state, bool read, bool send)
     {
@@ -121,13 +121,135 @@ public sealed class ChatSqlTests
         await SetStateAsync(order, "Disputed");
         Assert.Single((await chat.ReadAsync(order.ArbiterId, order.Id, null, null, default)).Messages);
         Assert.Contains(await chat.UnreadAsync(order.ArbiterId, default), item => item.DraftId == order.Id && item.Count == 1);
-        Assert.Equal("Arbiter", (await chat.SendAsync(order.ArbiterId, order.Id, new SendChatMessageRequest { Text = "Tôi đã vào" }, default)).SenderRole);
+        // D11: the Arbiter only reads, and speaks through an evidence request.
+        Assert.False((await chat.ReadAsync(order.ArbiterId, order.Id, null, null, default)).CanSend);
+        Assert.Equal("ARBITER_READ_ONLY", (await FailsAsync(() => chat.SendAsync(order.ArbiterId, order.Id, new SendChatMessageRequest { Text = "Tôi đã vào" }, default))).Code);
+        Assert.Equal("System", (await chat.RequestEvidenceAsync(order.ArbiterId, order.Id,
+            new EvidenceRequest { RequestedFrom = "Seller", Text = "Gửi ảnh chụp màn hình", DueHours = 24 }, default)).SenderRole);
 
         await SetStateAsync(order, "Resolved");
         var page = await chat.ReadAsync(order.ArbiterId, order.Id, null, null, default);
         Assert.False(page.CanSend);
         Assert.Equal(2, page.Messages.Count);
         Assert.Equal("CHAT_READ_ONLY", (await FailsAsync(() => chat.SendAsync(order.BuyerId, order.Id, new SendChatMessageRequest { Text = "x" }, default))).Code);
+    }
+
+    [SqlFact]
+    public async Task APartyRecordsWhyItDisputesOnceWithASystemMessage()
+    {
+        var order = await OrderAsync("Created");
+        await using var db = Database();
+        var chat = Service(db);
+        var request = new OpenDisputeRequest { Reason = "wrong_requirements", Detail = "  Thiếu chức năng đăng nhập như tiêu chí  " };
+        Assert.Equal("DISPUTE_NOT_ALLOWED", (await FailsAsync(() => chat.OpenDisputeAsync(order.BuyerId, order.Id, request, default))).Code);
+
+        await SetStateAsync(order, "Delivered");
+        Assert.Equal("ORDER_NOT_FOUND", (await FailsAsync(() => chat.OpenDisputeAsync(order.OutsiderId, order.Id, request, default))).Code);
+        Assert.Equal("CHAT_NOT_OPEN", (await FailsAsync(() => chat.OpenDisputeAsync(order.ArbiterId, order.Id, request, default))).Code);
+        var opened = await chat.OpenDisputeAsync(order.BuyerId, order.Id, request, default);
+        Assert.Equal("Buyer", opened.OpenedByRole);
+        Assert.Equal("File không đúng yêu cầu", opened.ReasonLabel);
+        Assert.Equal("Thiếu chức năng đăng nhập như tiêu chí", opened.Detail);
+
+        // A second attempt, by either party, keeps the first record and writes nothing more.
+        var again = await chat.OpenDisputeAsync(order.SellerId, order.Id, new OpenDisputeRequest { Reason = "other", Detail = "Buyer không phản hồi gì cả" }, default);
+        Assert.Equal("Buyer", again.OpenedByRole);
+        var page = await chat.ReadAsync(order.SellerId, order.Id, null, null, default);
+        var message = Assert.Single(page.Messages);
+        Assert.Equal(("System", "dispute-opened"), (message.SenderRole, message.Kind));
+        Assert.Contains("File không đúng yêu cầu", message.Text);
+        Assert.Equal("wrong_requirements", page.Dispute?.Reason);
+    }
+
+    [SqlFact]
+    public async Task OnlyTheArbiterOfADisputedOrderRequestsEvidence()
+    {
+        var order = await OrderAsync("Disputed");
+        await using var db = Database();
+        var chat = Service(db);
+        var request = new EvidenceRequest { RequestedFrom = "Both", Text = "Gửi lịch sử commit và video chạy thử", DueHours = 48 };
+        Assert.Equal("EVIDENCE_REQUEST_NOT_ALLOWED", (await FailsAsync(() => chat.RequestEvidenceAsync(order.BuyerId, order.Id, request, default))).Code);
+        var before = DateTimeOffset.UtcNow;
+        var sent = await chat.RequestEvidenceAsync(order.ArbiterId, order.Id, request, default);
+        Assert.Equal(("evidence-request", "Both"), (sent.Kind, sent.RequestedFrom));
+        Assert.InRange(sent.DueAt!.Value, before.AddHours(48), DateTimeOffset.UtcNow.AddHours(48));
+        var seen = Assert.Single((await chat.ReadAsync(order.SellerId, order.Id, null, null, default)).Messages);
+        Assert.Equal(sent.DueAt, seen.DueAt);
+
+        await SetStateAsync(order, "Resolved");
+        Assert.Equal("EVIDENCE_REQUEST_NOT_ALLOWED", (await FailsAsync(() => chat.RequestEvidenceAsync(order.ArbiterId, order.Id, request, default))).Code);
+    }
+
+    private static async Task PayAsync(Fixture order, string net, string fee)
+    {
+        await using var db = Database();
+        await db.Set<ChainOrder>().Where(item => item.DeploymentId == order.Deployment && item.ClientReference == order.Reference)
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.State, "Resolved").SetProperty(item => item.SellerNetWei, net).SetProperty(item => item.PlatformFeeWei, fee));
+    }
+
+    private sealed class Addresses : StudentEscrow.Application.Wallets.IWalletSignatureVerifier
+    {
+        public string NormalizeAddress(string address) => address.ToLowerInvariant();
+        public string ChecksumAddress(string address) => address;
+        public bool Verify(string message, string signature, string expectedAddress) => false;
+    }
+
+    [SqlFact]
+    public async Task TheArbiterWritesAReasonedRulingAndTheChainPaymentIsCheckedAgainstIt()
+    {
+        var order = await OrderAsync("Disputed");
+        await using var db = Database();
+        var chat = Service(db);
+        var ruling = new RulingRequest { SellerShareBps = 7000, Text = "Thiếu âm thanh nhưng phần chơi chính đạt tiêu chí." };
+        Assert.Equal("RULING_NOT_ALLOWED", (await FailsAsync(() => chat.RecordRulingAsync(order.BuyerId, order.Id, ruling, default))).Code);
+        Assert.Equal("INVALID_RULING_TEXT", (await FailsAsync(() => chat.RecordRulingAsync(order.ArbiterId, order.Id, new RulingRequest { SellerShareBps = 7000, Text = "ngắn" }, default))).Code);
+        Assert.Equal("INVALID_SHARE", (await FailsAsync(() => chat.RecordRulingAsync(order.ArbiterId, order.Id, new RulingRequest { SellerShareBps = 10001, Text = ruling.Text }, default))).Code);
+
+        // Raised on chain without a reason: the ruling still has a case to live in, and the party's reason can follow.
+        var written = await chat.RecordRulingAsync(order.ArbiterId, order.Id, ruling, default);
+        Assert.Equal(("Không ghi lý do", 7000), (written.ReasonLabel, written.RulingSellerShareBps));
+        var opened = await chat.OpenDisputeAsync(order.BuyerId, order.Id, new OpenDisputeRequest { Reason = "broken_or_missing", Detail = "Không có âm thanh khi chạy" }, default);
+        Assert.Equal(("Buyer", "File lỗi hoặc thiếu", 7000), (opened.OpenedByRole, opened.ReasonLabel, opened.RulingSellerShareBps));
+        Assert.Null((await chat.ReadAsync(order.SellerId, order.Id, null, null, default)).Dispute!.RulingMatchesChain);
+
+        // 1000 wei at 70%: 700 before the 1% fee.
+        await PayAsync(order, "693", "7");
+        Assert.True((await chat.ReadAsync(order.SellerId, order.Id, null, null, default)).Dispute!.RulingMatchesChain);
+        await PayAsync(order, "495", "5");
+        Assert.False((await chat.ReadAsync(order.SellerId, order.Id, null, null, default)).Dispute!.RulingMatchesChain);
+        Assert.Equal("RULING_NOT_ALLOWED", (await FailsAsync(() => chat.RecordRulingAsync(order.ArbiterId, order.Id, ruling, default))).Code);
+    }
+
+    [SqlFact]
+    public async Task OnlyTheArbiterOpensTheDossierWhichListsFilesHashesAndWhoDownloadedThem()
+    {
+        var order = await OrderAsync("Disputed");
+        var (product, evidence) = (Guid.NewGuid(), Guid.NewGuid());
+        var hash = Hash();
+        await using (var setup = Database())
+        {
+            setup.AddRange(
+                new OrderFile { Id = product, DraftId = order.Id, UploadedBy = order.SellerId, Kind = "product", FileName = "game.zip", Sha256 = hash, Length = 3, Content = [1, 2, 3], CreatedAt = DateTimeOffset.UtcNow },
+                new OrderFile { Id = evidence, DraftId = order.Id, UploadedBy = order.BuyerId, Kind = "evidence", FileName = "loi.png", Sha256 = Hash(), Length = 3, Content = [1, 2, 3], CreatedAt = DateTimeOffset.UtcNow });
+            await setup.Set<ChainOrder>().Where(item => item.DeploymentId == order.Deployment).ExecuteUpdateAsync(set => set.SetProperty(item => item.DeliveryHash, hash));
+            await setup.SaveChangesAsync();
+        }
+        await using var db = Database();
+        var settings = new BlockchainSettings { Enabled = false };
+        var orders = new OrderService(db, new Addresses(), new ManifestProvider(settings), settings, TimeProvider.System);
+        await orders.DownloadAsync(order.BuyerId, order.Id, product, default);
+        await orders.DownloadAsync(order.ArbiterId, order.Id, evidence, default);
+        var chat = Service(db);
+        await chat.OpenDisputeAsync(order.BuyerId, order.Id, new OpenDisputeRequest { Reason = "wrong_requirements", Detail = "Thiếu chức năng lưu điểm" }, default);
+        await chat.RequestEvidenceAsync(order.ArbiterId, order.Id, new EvidenceRequest { RequestedFrom = "Seller", Text = "Gửi video chạy thử", DueHours = 24 }, default);
+
+        Assert.Equal("DOSSIER_NOT_ALLOWED", (await FailsAsync(() => chat.DossierAsync(order.BuyerId, order.Id, default))).Code);
+        var dossier = await chat.DossierAsync(order.ArbiterId, order.Id, default);
+        Assert.Equal("Disputed", dossier.State);
+        Assert.Equal("wrong_requirements", dossier.Dispute!.Reason);
+        Assert.Equal([("game.zip", "Seller", (bool?)true), ("loi.png", "Buyer", null)], dossier.Files.Select(item => (item.FileName, item.UploadedByRole, item.MatchesDeliveryHash)));
+        Assert.Equal([("game.zip", "Buyer"), ("loi.png", "Arbiter")], dossier.Downloads.Select(item => (item.FileName, item.Role)));
+        Assert.Equal((2, 1), (dossier.MessageCount, dossier.EvidenceRequestCount));
     }
 
     [SqlFact]
