@@ -23,6 +23,7 @@
     "smoke:withdrawal": "hardhat run deployment/smoke-withdrawal.ts --network localhost --no-compile",
     "smoke:wallet-withdrawal": "hardhat run deployment/smoke-wallet-withdrawal.ts --network localhost --no-compile",
     "smoke:jobs": "hardhat run deployment/smoke-jobs.ts --network localhost --no-compile",
+    "seed:test": "hardhat run deployment/seed-test-data.ts --network localhost --no-compile",
     "verify:api": "hardhat run deployment/verify-api.ts --network localhost --no-compile",
     "export:abi": "hardhat run deployment/export-abi.ts --no-compile"
   },

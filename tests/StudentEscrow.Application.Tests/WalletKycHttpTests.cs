@@ -78,7 +78,7 @@ public sealed class WalletKycHttpTests
 
     private static async Task<string> Register(HttpClient client, string email)
     {
-        using var response = await client.PostAsJsonAsync("/api/auth/register", new { email, fullName = "Demo Student", password = "DemoPassword123!" });
+        using var response = await client.PostAsJsonAsync("/api/auth/register", new { email, fullName = "Demo Student", password = "123456" });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<AuthResponse>())!.AccessToken;
     }

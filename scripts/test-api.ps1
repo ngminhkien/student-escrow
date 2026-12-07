@@ -56,13 +56,13 @@ try {
         return
     }
     $email = 'smoke.' + [Guid]::NewGuid().ToString('N') + '@example.test'
-    $registration = @{ email=$email; fullName='Smoke Test Buyer'; password='DemoPassword123!' }
+    $registration = @{ email=$email; fullName='Smoke Test Buyer'; password='123456' }
     $registered = Invoke-ApiCheck POST '/api/auth/register' 201 -Body $registration
     if ($registered.user.PSObject.Properties.Name -contains 'passwordHash') { throw 'Password hash leaked in response.' }
-    $duplicate = Invoke-ApiCheck POST '/api/auth/register' 409 -Body @{ email=$email.ToUpperInvariant(); fullName='Other Buyer'; password='DemoPassword123!' }
+    $duplicate = Invoke-ApiCheck POST '/api/auth/register' 409 -Body @{ email=$email.ToUpperInvariant(); fullName='Other Buyer'; password='123456' }
     if ($duplicate.code -ne 'EMAIL_ALREADY_EXISTS') { throw 'Unexpected duplicate response.' }
     $null = Invoke-ApiCheck POST '/api/auth/login' 401 -Body @{ email=$email; password='WrongPassword!' }
-    $loggedIn = Invoke-ApiCheck POST '/api/auth/login' 200 -Body @{ email=$email; password='DemoPassword123!' }
+    $loggedIn = Invoke-ApiCheck POST '/api/auth/login' 200 -Body @{ email=$email; password='123456' }
     $profile = Invoke-ApiCheck GET '/api/users/me' 200 -Token $loggedIn.accessToken
     if ($profile.id -ne $registered.user.id) { throw 'Profile identity does not match registration.' }
     Write-Output "API smoke checks passed. Test user persisted: $email"

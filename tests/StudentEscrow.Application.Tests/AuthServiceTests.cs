@@ -33,11 +33,11 @@ public sealed class AuthServiceTests
     public async Task RegistrationCreatesAWalletUnlessTheUserBringsTheirOwn()
     {
         var service = CreateService();
-        var created = await service.RegisterAsync(new RegisterRequest("custodial@example.com", "Custodial", "DemoPassword123!"), default);
+        var created = await service.RegisterAsync(new RegisterRequest("custodial@example.com", "Custodial", "123456"), default);
         Assert.Equal([created.User.Id], provisioner.Users);
 
-        await service.RegisterAsync(new RegisterRequest("external@example.com", "External", "DemoPassword123!") { UseExternalWallet = true }, default);
-        await service.LoginAsync(new LoginRequest("external@example.com", "DemoPassword123!"), default);
+        await service.RegisterAsync(new RegisterRequest("external@example.com", "External", "123456") { UseExternalWallet = true }, default);
+        await service.LoginAsync(new LoginRequest("external@example.com", "123456"), default);
         Assert.Equal([created.User.Id], provisioner.Users);
     }
 
@@ -45,21 +45,21 @@ public sealed class AuthServiceTests
     public async Task LoginRepairsAMissingWallet()
     {
         var service = CreateService();
-        var created = await service.RegisterAsync(new RegisterRequest("repair@example.com", "Repair", "DemoPassword123!"), default);
+        var created = await service.RegisterAsync(new RegisterRequest("repair@example.com", "Repair", "123456"), default);
         provisioner.Users.Clear();
-        await service.LoginAsync(new LoginRequest("repair@example.com", "DemoPassword123!"), default);
+        await service.LoginAsync(new LoginRequest("repair@example.com", "123456"), default);
         Assert.Equal([created.User.Id], provisioner.Users);
     }
 
     [Fact]
     public async Task RegistrationHashesPasswordAndNormalizesEmail()
     {
-        var result = await CreateService().RegisterAsync(new RegisterRequest("Buyer@example.com", "  Demo Buyer  ", "DemoPassword123!"), default);
+        var result = await CreateService().RegisterAsync(new RegisterRequest("Buyer@example.com", "  Demo Buyer  ", "123456"), default);
         var stored = Assert.Single(users.Items);
         Assert.Equal("BUYER@EXAMPLE.COM", stored.NormalizedEmail);
         Assert.Equal("Demo Buyer", stored.FullName);
-        Assert.NotEqual("DemoPassword123!", stored.PasswordHash);
-        Assert.True(passwords.Verify(stored.PasswordHash, "DemoPassword123!"));
+        Assert.NotEqual("123456", stored.PasswordHash);
+        Assert.True(passwords.Verify(stored.PasswordHash, "123456"));
         Assert.Equal(stored.Id, result.User.Id);
         Assert.Equal("Bearer", result.TokenType);
     }
@@ -68,9 +68,9 @@ public sealed class AuthServiceTests
     public async Task DuplicateEmailIsRejectedRegardlessOfCase()
     {
         var service = CreateService();
-        await service.RegisterAsync(new RegisterRequest("buyer@example.com", "Buyer", "DemoPassword123!"), default);
+        await service.RegisterAsync(new RegisterRequest("buyer@example.com", "Buyer", "123456"), default);
         var error = await Assert.ThrowsAsync<ApplicationError>(() => service.RegisterAsync(
-            new RegisterRequest("BUYER@example.com", "Other", "DemoPassword123!"), default));
+            new RegisterRequest("BUYER@example.com", "Other", "123456"), default));
         Assert.Equal(409, error.StatusCode);
         Assert.Equal("EMAIL_ALREADY_EXISTS", error.Code);
         Assert.Single(users.Items);
@@ -78,11 +78,11 @@ public sealed class AuthServiceTests
 
     [Theory]
     [InlineData("buyer@example.com", "WrongPassword!")]
-    [InlineData("unknown@example.com", "DemoPassword123!")]
+    [InlineData("unknown@example.com", "123456")]
     public async Task UnknownEmailAndWrongPasswordReturnSameError(string email, string password)
     {
         var service = CreateService();
-        await service.RegisterAsync(new RegisterRequest("buyer@example.com", "Buyer", "DemoPassword123!"), default);
+        await service.RegisterAsync(new RegisterRequest("buyer@example.com", "Buyer", "123456"), default);
         var error = await Assert.ThrowsAsync<ApplicationError>(() => service.LoginAsync(new LoginRequest(email, password), default));
         Assert.Equal(401, error.StatusCode);
         Assert.Equal("INVALID_CREDENTIALS", error.Code);
@@ -90,9 +90,9 @@ public sealed class AuthServiceTests
     }
 
     [Theory]
-    [InlineData("not-an-email", "Buyer", "DemoPassword123!")]
+    [InlineData("not-an-email", "Buyer", "123456")]
     [InlineData("buyer@example.com", "Buyer", "short")]
-    [InlineData("buyer@example.com", "  ", "DemoPassword123!")]
+    [InlineData("buyer@example.com", "  ", "123456")]
     public async Task InvalidRegistrationDoesNotPersistUser(string email, string fullName, string password)
     {
         var error = await Assert.ThrowsAsync<ApplicationError>(() => CreateService().RegisterAsync(
@@ -105,8 +105,8 @@ public sealed class AuthServiceTests
     public async Task LoginAndProfileReturnPersistedIdentity()
     {
         var service = CreateService();
-        var registered = await service.RegisterAsync(new RegisterRequest("buyer@example.com", "Buyer", "DemoPassword123!"), default);
-        var login = await service.LoginAsync(new LoginRequest("BUYER@example.com", "DemoPassword123!"), default);
+        var registered = await service.RegisterAsync(new RegisterRequest("buyer@example.com", "Buyer", "123456"), default);
+        var login = await service.LoginAsync(new LoginRequest("BUYER@example.com", "123456"), default);
         var profile = await service.GetProfileAsync(registered.User.Id, default);
         Assert.Equal(registered.User.Id, login.User.Id);
         Assert.Equal(registered.User, profile);

@@ -8,7 +8,7 @@ import { network } from "hardhat";
 // Roles__AccountantEmail = ESCROW_ACCOUNTANT_EMAIL. Links Hardhat wallets 0 (Admin and Arbiter) and 7 (the seller of ETH).
 const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
-const password = "DemoPassword123!";
+const password = "123456";
 const accountantEmail = process.env.ESCROW_ACCOUNTANT_EMAIL ?? "accountantAdmin@gmail.com";
 const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 

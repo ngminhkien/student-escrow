@@ -20,7 +20,7 @@ async function registration(page: Page) {
   await page.getByRole("button", { name: "Chưa có tài khoản? Đăng ký" }).click();
   await page.getByLabel("Họ tên", { exact: true }).fill("Choice Test");
   await page.getByLabel("Email", { exact: true }).fill("choice@example.test");
-  await page.getByLabel("Mật khẩu", { exact: true }).fill("DemoPassword123!");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("123456");
   return bodies;
 }
 

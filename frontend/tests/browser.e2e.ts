@@ -85,7 +85,7 @@ async function register(page: Page, email: string, name = "Demo Student") {
   await page.getByRole("button", { name: "Chưa có tài khoản? Đăng ký" }).click();
   await page.getByLabel("Họ tên", { exact: true }).fill(name);
   await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Mật khẩu", { exact: true }).fill("DemoPassword123!");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("123456");
   // This scenario covers self-held wallets; the generated-wallet path is in custodial-wallet.e2e.ts.
   await page.getByRole("radio", { name: /Tự giữ ví bằng MetaMask/ }).check();
   await page.getByRole("button", { name: "Đăng ký", exact: true }).click();

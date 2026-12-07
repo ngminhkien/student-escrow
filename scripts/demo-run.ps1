@@ -1,6 +1,8 @@
 ﻿# Starts a demo from a brand-new chain: deploys, removes what the old chain made false from SQL, then verifies again the wallets that were verified before.
 # Each server opens in its own window. -Restart first stops whatever listens on the demo ports.
-param([switch] $Restart, [string] $WindowStyle = 'Normal')
+# -Seed adds hand-test accounts and orders (blockchain/deployment/seed-test-data.ts): the API runs once with the simulated
+# payment gateway to fund them, then restarts with the normal settings.
+param([switch] $Restart, [switch] $Seed, [string] $WindowStyle = 'Normal')
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -70,6 +72,18 @@ Write-Host '[5/5] Bật API và frontend...'
 # The window keeps only its last screen, so the full log also goes to a file.
 $apiLog = Join-Path $repo '.artifacts\logs\api.log'
 New-Item -ItemType Directory -Force (Split-Path -Parent $apiLog) | Out-Null
+if ($Seed) {
+    Write-Host '[5a] Tạo dữ liệu test với cổng thanh toán giả lập...'
+    Open-Window 'StudentEscrow API (seed, thanh toán giả lập)' $repo "`$env:Payments__MockEnabled = 'true'; `$env:Sepay__Enabled = 'false'; & '$PSScriptRoot\start-backend.ps1' -NoBuild"
+    try {
+        Wait-Until 'API (seed)' 120 { (Invoke-RestMethod -Uri 'http://localhost:5180/api/health/blockchain' -TimeoutSec 2).status -eq 'Ready' }
+        Push-Location (Join-Path $repo 'blockchain')
+        try { Invoke-Checked 'Tạo dữ liệu test' { npm run -s seed:test } } finally { Pop-Location }
+    } finally {
+        Stop-Port 5180
+        Start-Sleep -Seconds 2
+    }
+}
 Open-Window 'StudentEscrow API' $repo "& '$PSScriptRoot\start-backend.ps1' -NoBuild | Tee-Object -FilePath '$apiLog'"
 Wait-Until 'API' 120 { (Invoke-RestMethod -Uri 'http://localhost:5180/api/health/blockchain' -TimeoutSec 2).status -eq 'Ready' }
 Open-Window 'StudentEscrow frontend' "$repo\frontend" 'npm run dev'

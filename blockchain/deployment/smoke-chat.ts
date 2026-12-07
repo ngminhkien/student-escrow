@@ -8,7 +8,7 @@ import { network } from "hardhat";
 // Set SMOKE_CHAT_PERF_DB to that database's name to also add 5,000 messages to one order and measure latency.
 const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
-const password = "DemoPassword123!";
+const password = "123456";
 const adminEmail = process.env.ESCROW_ADMIN_EMAIL ?? "custody.admin@example.test";
 const VND = 100_000_000_000_000n; // wei per VND at 1 ETH = 10.000 ₫
 const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF");

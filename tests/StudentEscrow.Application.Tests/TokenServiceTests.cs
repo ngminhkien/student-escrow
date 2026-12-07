@@ -39,10 +39,10 @@ public sealed class TokenServiceTests
     public void PasswordHashesUseDifferentSalts()
     {
         var passwords = new PasswordService();
-        var first = passwords.Hash("DemoPassword123!");
-        var second = passwords.Hash("DemoPassword123!");
+        var first = passwords.Hash("123456");
+        var second = passwords.Hash("123456");
         Assert.NotEqual(first, second);
-        Assert.True(passwords.Verify(first, "DemoPassword123!"));
+        Assert.True(passwords.Verify(first, "123456"));
         Assert.False(passwords.Verify(first, "WrongPassword!"));
     }
 }

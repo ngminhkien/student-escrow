@@ -13,7 +13,7 @@ async function get(path: string, token?: string): Promise<any> {
 const health = await get("/api/health/blockchain");
 assert.equal(health.deploymentId, saved.deploymentId, "Keep the original node/deployment running for restart verification");
 const response = await fetch(base + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ email: saved.buyerEmail, password: "DemoPassword123!" }), signal: AbortSignal.timeout(15000) });
+  body: JSON.stringify({ email: saved.buyerEmail, password: "123456" }), signal: AbortSignal.timeout(15000) });
 assert.equal(response.status, 200);
 const { accessToken } = await response.json() as { accessToken: string };
 const order = await get(`/api/orders/${saved.draftId}`, accessToken);

@@ -32,7 +32,7 @@ try {
   for (const role of ["buyer", "seller", "arbiter", "outsider"]) {
     const wallet = Wallet.createRandom().connect(ethers.provider);
     const auth = await request("/api/auth/register", undefined, "POST", {
-      email: `orders.${run}.${role}@example.test`, fullName: `Escrow ${role}`, password: "DemoPassword123!", useExternalWallet: true }, 201);
+      email: `orders.${run}.${role}@example.test`, fullName: `Escrow ${role}`, password: "123456", useExternalWallet: true }, 201);
     const challenge = await request("/api/wallets/challenges", auth.accessToken, "POST", { address: wallet.address, chainId: 31337 });
     await request("/api/wallets/link", auth.accessToken, "POST", { challengeId: challenge.challengeId, signature: await wallet.signMessage(challenge.message) });
     actors.push({ wallet, signer: new NonceManager(wallet), token: auth.accessToken });

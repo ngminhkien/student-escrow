@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 // Plain Node, no chain access: the API itself needs the local node only to answer readiness.
 const base = process.env.ESCROW_API_URL ?? "http://localhost:5180";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Smoke only supports a local API");
-const password = "DemoPassword123!";
+const password = "123456";
 const accountantEmail = process.env.ESCROW_ACCOUNTANT_EMAIL ?? "accountantAdmin@gmail.com";
 
 async function request(path: string, token?: string, method = "GET", body?: unknown, expected = 200): Promise<any> {
