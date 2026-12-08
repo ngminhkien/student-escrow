@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { getLinkedWallet, getKyc, createWalletChallenge, linkWallet, submitKyc as postKyc } from "../../services/account";
+import { getLinkedWallet, getKyc, createWalletChallenge, linkWallet } from "../../services/account";
+import EkycPage, { flagLabels, formatDate } from "../kyc/EkycPage";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { assertWallet, contractAt, errorMessage, injected } from "../../wallet";
 import { sameAddress } from "../../rules";
@@ -13,8 +13,9 @@ export interface AccountPageProps {
   session: Session; account: string; canSign: boolean; network: NetworkStatus; busy: boolean; run: RunAction;
   onLinked: (wallet: LinkedWallet) => void; revision: number;
   chooseWallet?: () => Promise<void>; ledger?: WalletAccount | null;
+  ekycOpen?: boolean; setEkycOpen?: (open: boolean) => void;
 }
-export default function AccountPage({ session, account, canSign, network, busy, run, onLinked, revision, chooseWallet, ledger }: AccountPageProps) {
+export default function AccountPage({ session, account, canSign, network, busy, run, onLinked, revision, chooseWallet, ledger, ekycOpen = false, setEkycOpen }: AccountPageProps) {
   const [wallet, setWallet] = useState<LinkedWallet | null>(null);
   const [kyc, setKyc] = useState<Kyc | null>(null);
   const [verified, setVerified] = useState<boolean | null>(null);
@@ -95,13 +96,7 @@ export default function AccountPage({ session, account, canSign, network, busy, 
       linkRequests.current.delete(controller);
     }
   }
-  function submitKyc(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canSign || !wallet?.linked || !sameAddress(wallet.address, account)) return;
-    const data = new FormData(event.currentTarget);
-    void run("Nộp KYC demo", async () => setKyc(await postKyc(session.accessToken, {
-      fullName: String(data.get("fullName") ?? ""), studentNumber: String(data.get("studentNumber") ?? ""), documentReference: String(data.get("documentReference") ?? ""), selfieReference: String(data.get("selfieReference") ?? "") })));
-  }
+  if (ekycOpen) return <EkycPage token={session.accessToken} busy={busy} run={run} onClose={() => setEkycOpen?.(false)} onChange={setKyc} />;
   return <div className="account-page"><div className="workflow-strip"><span>01 · Đăng nhập</span><span>02 · {wallet?.custodial ? "Ví đã sẵn sàng" : "Liên kết ví"}</span><span>03 · Xác minh on-chain</span></div><section className="panel profile-card"><div className="profile-initial" aria-hidden="true">{session.user.fullName.slice(0, 1).toUpperCase()}</div><div><p className="page-eyebrow">TÀI KHOẢN CỦA BẠN</p><h2>{session.user.fullName}</h2><p className="muted">{session.user.email}</p></div></section><div className="grid account-grid">
     <section className="panel"><div className="card-heading"><span className="surface-icon"><Icon name="wallet" size={23} /></span><div><h2>{wallet?.custodial ? "Ví của bạn" : "Liên kết ví"}</h2><p className="muted">Một tài khoản, một địa chỉ ví cố định.</p></div></div>
       {error && <p role="alert">{error}</p>}
@@ -115,21 +110,16 @@ export default function AccountPage({ session, account, canSign, network, busy, 
         ? <p>Hệ thống tạo và giữ ví này cho bạn. Giao dịch được ký khi bạn bấm thao tác, không cần MetaMask; phí gas do nền tảng chi trả.</p>
         : <p>Ví đã liên kết cố định. Khi đăng nhập, ứng dụng tự kiểm tra và yêu cầu chọn đúng ví này. Bạn có thể bấm “Đồng bộ ví” để kiểm tra lại bất cứ lúc nào.</p>)}
       <hr /><h3>Xác minh on-chain</h3><p>{verified === null ? "Chưa đọc được trạng thái contract." : verified ? "Đã được Admin xác minh trên contract hiện tại." : "Chưa được Admin xác minh trên contract hiện tại."}</p>
-      <p className="muted">Buyer và Seller cần xác minh on-chain để tạo/nạp đơn. KYC mock bên cạnh không tự cấp quyền này. Sau khi deploy lại, Admin cần xác minh lại.</p>
+      <p className="muted">Buyer và Seller cần xác minh on-chain để tạo/nạp đơn. Xác minh danh tính không tự cấp quyền này. Sau khi deploy lại, Admin cần xác minh lại.</p>
     </section>
-    <section className="panel"><div className="card-heading"><span className="surface-icon"><Icon name="shield" size={23} /></span><div><h2>Xác minh thử nghiệm</h2><p className="muted">Hồ sơ mẫu dành cho môi trường demo.</p></div></div><p>Trạng thái: <StatusBadge status={kyc?.status ?? "Đang tải"} />{kyc?.reasonCode && ` · ${kyc.reasonCode}`}</p>
-      <p>Chỉ dùng dữ liệu giả. Chọn PASS/FAIL để thử quy trình; không tải giấy tờ thật.</p>
-      <form onSubmit={submitKyc}>
-        <fieldset className="wallet-action-gate" disabled={busy || !canSign || !wallet?.linked || !sameAddress(wallet?.address, account)}>
-        <legend className="sr-only">Hồ sơ xác minh yêu cầu đúng ví liên kết</legend>
-        <label>Họ tên demo<input name="fullName" required minLength={2} maxLength={100} defaultValue={session.user.fullName} /></label>
-        <label>Mã sinh viên demo<input name="studentNumber" required pattern="DEMO-[A-Z0-9-]{3,24}" defaultValue="DEMO-123456" /></label>
-        <label>Giấy tờ mẫu<select name="documentReference"><option value="DEMO-DOCUMENT-PASS">PASS</option><option value="DEMO-DOCUMENT-FAIL">FAIL</option></select></label>
-        <label>Ảnh mẫu<select name="selfieReference"><option value="DEMO-SELFIE-PASS">PASS</option><option value="DEMO-SELFIE-FAIL">FAIL</option></select></label>
-        <button disabled={busy || !canSign || !wallet?.linked || kyc?.status === "VERIFIED"}>Nộp KYC demo</button>
-        </fieldset>
-      </form>
-      {kyc?.status === "VERIFIED" && <p>Hồ sơ VERIFIED không nhận nộp lại. Hồ sơ REJECTED có thể sửa mẫu và nộp lại.</p>}
+    <section className="panel"><div className="card-heading"><span className="surface-icon"><Icon name="shield" size={23} /></span><div><h2>Xác minh danh tính</h2><p className="muted">CCCD và ảnh chân dung, bắt buộc đủ 18 tuổi.</p></div></div>
+      <p>Trạng thái: <StatusBadge status={kyc?.status ?? "Đang tải"} />{kyc?.reasonLabel && ` · ${kyc.reasonLabel}`}</p>
+      {kyc?.fullName && kyc.status !== "REJECTED" && <dl><dt>Họ tên trên CCCD</dt><dd>{kyc.fullName}</dd><dt>Ngày sinh</dt><dd>{formatDate(kyc.dateOfBirth)}</dd>{kyc.cccdLast4 && <><dt>Số CCCD</dt><dd>•••• •••• {kyc.cccdLast4}</dd></>}</dl>}
+      {kyc?.status === "REJECTED" && kyc.reviewNote && <p>Lý do của Admin: {kyc.reviewNote}</p>}
+      {kyc?.status === "PENDING" && <p>Đang chờ Admin duyệt.{flagLabels(kyc.flags).length > 0 && ` Cần xem: ${flagLabels(kyc.flags).join("; ")}.`}</p>}
+      {kyc?.isMock && <p className="muted">Hồ sơ mẫu tạo bằng dữ liệu test.</p>}
+      <p className="muted">Xác minh danh tính chưa cấp quyền giao dịch: Admin còn cần xác minh ví của bạn trên chain.</p>
+      {kyc && kyc.status !== "VERIFIED" && kyc.status !== "PENDING" && <button disabled={busy} onClick={() => setEkycOpen?.(true)}>{kyc.status === "DRAFT" ? "Tiếp tục xác minh" : "Xác minh danh tính"}</button>}
     </section>
   </div>{wallet?.linked && <p className="muted account-wallet-note">Nạp, rút và lịch sử số dư nằm ở tab Ví.</p>}</div>;
 }

@@ -315,8 +315,8 @@ public sealed class WalletKycTests
             }
         }
 
-        public Task<KycSubmission?> FindAsync(Guid userId, Guid walletLinkId, CancellationToken cancellationToken) =>
-            Task.FromResult(Kyc?.UserId == userId && Kyc.WalletLinkId == walletLinkId ? Kyc : null);
+        public Task<KycSubmission?> FindAsync(Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(Kyc?.UserId == userId ? Kyc : null);
         public Task SaveAsync(KycSubmission submission, KycSubmission? previous, CancellationToken cancellationToken)
         {
             lock (gate)

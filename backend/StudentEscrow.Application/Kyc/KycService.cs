@@ -12,8 +12,7 @@ public sealed class KycService(IKycRepository kyc, IWalletRepository wallets, Ky
     public async Task<KycResponse> GetAsync(Guid userId, CancellationToken cancellationToken)
     {
         var wallet = await wallets.FindByUserAsync(userId, cancellationToken);
-        var submission = wallet is null ? null : await kyc.FindAsync(userId, wallet.Id, cancellationToken);
-        return Response(wallet, submission);
+        return Response(wallet, await kyc.FindAsync(userId, cancellationToken), settings.EnableMockVerification);
     }
 
     public async Task<KycResponse> SubmitAsync(Guid userId, KycRequest request, CancellationToken cancellationToken)
@@ -33,10 +32,15 @@ public sealed class KycService(IKycRepository kyc, IWalletRepository wallets, Ky
 
         var wallet = await wallets.FindByUserAsync(userId, cancellationToken)
             ?? throw new ApplicationError("WALLET_REQUIRED", "Link a wallet before submitting mock KYC.", 409);
-        var previous = await kyc.FindAsync(userId, wallet.Id, cancellationToken);
-        if (previous?.Status == "VERIFIED")
+        var previous = await kyc.FindAsync(userId, cancellationToken);
+        if (previous?.Status == KycStatus.Verified)
         {
             throw new ApplicationError("KYC_ALREADY_VERIFIED", "Verified mock KYC cannot be replaced by the user.", 409);
+        }
+        if (previous is { Method: not KycMethod.Mock, Status: KycStatus.Draft or KycStatus.Pending })
+        {
+            // Its encrypted images belong to that attempt; the mock must not orphan them.
+            throw new ApplicationError("KYC_IN_PROGRESS", "An eKYC attempt is in progress.", 409);
         }
 
         var submission = new KycSubmission(Guid.NewGuid(), userId, wallet.Id, request.FullName.Trim(),
@@ -44,11 +48,16 @@ public sealed class KycService(IKycRepository kyc, IWalletRepository wallets, Ky
         submission.ApplyMockDecision(request.DocumentReference == "DEMO-DOCUMENT-PASS",
             request.SelfieReference == "DEMO-SELFIE-PASS", clock.GetUtcNow());
         await kyc.SaveAsync(submission, previous, cancellationToken);
-        return Response(wallet, submission);
+        return Response(wallet, submission, true);
     }
 
-    private static KycResponse Response(WalletLink? wallet, KycSubmission? submission) => new(
-        submission?.Status ?? "NOT_SUBMITTED", true, wallet is not null, wallet?.Address,
-        submission is null ? null : "DEMO-***" + submission.StudentNumber[^3..],
-        submission?.ReasonCode, submission?.SubmittedAt, submission?.ReviewedAt);
+    public static KycResponse Response(WalletLink? wallet, KycSubmission? submission, bool mockEnabled) => new(
+        submission?.Status ?? "NOT_SUBMITTED", submission?.Method == KycMethod.Mock, wallet is not null, wallet?.Address,
+        submission?.StudentNumber is { Length: >= 3 } number ? "DEMO-***" + number[^3..] : null,
+        submission?.ReasonCode, submission?.SubmittedAt, submission?.ReviewedAt,
+        Method: submission?.Method, FullName: submission?.FullName, DateOfBirth: submission?.DateOfBirth,
+        CccdLast4: submission?.CccdLast4, QrRead: submission?.QrRead ?? false, Flags: submission?.Flags,
+        ReasonLabel: submission?.ReasonCode is null ? null : EkycRules.ReasonLabel(submission.ReasonCode),
+        // The Admin's reason is shown to the user only for a rejection, so they know what to fix.
+        ReviewNote: submission?.Status == KycStatus.Rejected ? submission.ReviewNote : null, MockEnabled: mockEnabled);
 }

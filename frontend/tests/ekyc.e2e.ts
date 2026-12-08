@@ -1,0 +1,151 @@
+import { test, expect } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
+
+// Mocked API: covers the screens of plan 12.5 without real photos. Image checks and QR reading are tested in .NET.
+const network = { status: "Ready", deploymentId: "ekyc-test", chainId: "31337", contractAddress: "0x4444444444444444444444444444444444444444", deploymentBlock: 1, deploymentBlockHash: "0x" + "ab".repeat(32), syncedBlock: 1, latestBlock: 1, message: null };
+const session = (email: string) => ({ accessToken: "token", tokenType: "Bearer", expiresAt: "2099-01-01T00:00:00Z", user: { id: "u1", fullName: "Nguyễn Văn Thử", email, createdAt: "2026-12-07T00:00:00Z" } });
+const photo = (name: string) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+const draft = { status: "DRAFT", isMock: false, reasonCode: null, maskedStudentNumber: null, method: null, fullName: "Nguyễn Văn Thử", dateOfBirth: "2000-03-15", cccdLast4: "0001", qrRead: false, flags: "manual-entry" };
+
+async function rpc(page: Page) {
+  await page.route("**/rpc", async route => {
+    const body = route.request().postDataJSON();
+    const answer = (item: { id: number; method: string }) => ({ jsonrpc: "2.0", id: item.id, result: item.method === "eth_chainId" ? "0x7a69" : item.method === "eth_call" ? "0x" + "0".repeat(63) + "1" : "0x2" });
+    await route.fulfill({ json: Array.isArray(body) ? body.map(answer) : answer(body) });
+  });
+}
+
+test("sign-up opens eKYC: unreadable QR asks for typed details, then the selfie sends it for review", async ({ page }) => {
+  const posts: { path: string; body: string }[] = [];
+  let kyc: Record<string, unknown> = { status: "NOT_SUBMITTED", isMock: false, reasonCode: null, maskedStudentNumber: null };
+  await rpc(page);
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/auth/register")) return route.fulfill({ status: 201, json: session("thu@example.test") });
+    if (path.endsWith("/kyc/ekyc/document")) {
+      const body = request.postDataBuffer()?.toString("latin1") ?? "";
+      posts.push({ path, body });
+      if (!body.includes('name="number"'))
+        return route.fulfill({ status: 422, json: { code: "QR_UNREADABLE", message: "Không đọc được mã QR trên CCCD. Chụp lại rõ mã QR, hoặc nhập thông tin để Admin duyệt." } });
+      kyc = draft;
+      return route.fulfill({ json: kyc });
+    }
+    if (path.endsWith("/kyc/ekyc/selfie")) {
+      posts.push({ path, body: request.postDataBuffer()?.toString("latin1") ?? "" });
+      kyc = { ...draft, status: "PENDING", method: "Upload" };
+      return route.fulfill({ json: kyc });
+    }
+    return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
+      : path.endsWith("/wallets/me") ? { linked: true, address: "0x1111111111111111111111111111111111111111", chainId: 31337, custodial: true }
+      : path.endsWith("/kyc/me") ? kyc
+      : path.endsWith("/wallets/account") ? { balanceWei: "0", lockedWei: "0" }
+      : [] });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Chưa có tài khoản? Đăng ký" }).click();
+  await page.getByLabel("Họ tên", { exact: true }).fill("Nguyễn Văn Thử");
+  await page.getByLabel("Email", { exact: true }).fill("thu@example.test");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Xác minh bằng CCCD" })).toBeVisible();
+  await expect(page.getByText("Ảnh được mã hoá và xoá ngay khi có kết quả", { exact: false })).toBeVisible();
+  const send = page.getByRole("button", { name: "Gửi ảnh CCCD", exact: true });
+  await expect(send).toBeDisabled();
+  await page.getByLabel("Mặt trước (có mã QR)").setInputFiles(photo("front.jpg"));
+  await page.getByLabel("Mặt sau").setInputFiles(photo("back.jpg"));
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("Không đọc được mã QR");
+  await expect(page.getByRole("group", { name: "Nhập thông tin trên CCCD" })).toBeVisible();
+  await page.getByLabel("Số CCCD").fill("001099000001");
+  await page.getByLabel("Họ tên như trên thẻ").fill("Nguyễn Văn Thử");
+  await page.getByLabel("Ngày sinh").fill("2000-03-15");
+  await page.getByRole("button", { name: "Gửi ảnh và thông tin", exact: true }).click();
+
+  await expect(page.getByText("Nhập tay vì không đọc được QR", { exact: true })).toBeVisible();
+  await expect(page.getByText("•••• •••• 0001", { exact: true })).toBeVisible();
+  expect(posts[1].body).toContain('name="front"');
+  expect(posts[1].body).toContain("001099000001");
+  await expect(page.getByText("Ảnh tải lên không được tự duyệt", { exact: false })).toBeVisible();
+  await page.getByLabel("Ảnh chân dung").setInputFiles(photo("selfie.jpg"));
+  await page.getByRole("button", { name: "Gửi ảnh chân dung", exact: true }).click();
+  await expect(page.getByText("Hồ sơ đang chờ Admin duyệt.", { exact: false })).toBeVisible();
+  expect(posts.at(-1)!.body).toContain('name="selfie"');
+
+  await page.getByRole("button", { name: "Đóng", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Xác minh danh tính", exact: true })).toBeVisible();
+  await expect(page.getByText("Chờ Admin duyệt", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xác minh danh tính", exact: true })).toHaveCount(0);
+});
+
+test("a rejected attempt shows the Admin's reason and can be sent again; logging in does not open eKYC", async ({ page }) => {
+  await rpc(page);
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/login")) return route.fulfill({ json: session("thu@example.test") });
+    return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
+      : path.endsWith("/wallets/me") ? { linked: true, address: "0x1111111111111111111111111111111111111111", chainId: 31337, custodial: true }
+      : path.endsWith("/kyc/me") ? { status: "REJECTED", isMock: false, reasonCode: "ADMIN_REJECTED", reasonLabel: "Admin từ chối", reviewNote: "Ảnh chân dung bị lóa", maskedStudentNumber: null }
+      : path.endsWith("/wallets/account") ? { balanceWei: "0", lockedWei: "0" }
+      : [] });
+  });
+  await page.goto("/");
+  await page.getByLabel("Email", { exact: true }).fill("thu@example.test");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Đăng xuất", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Xác minh bằng CCCD" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
+  await expect(page.getByText("Lý do của Admin: Ảnh chân dung bị lóa", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Xác minh danh tính", exact: true }).click();
+  await expect(page.getByText("Hồ sơ trước bị từ chối: Admin từ chối.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Mặt trước (có mã QR)")).toBeVisible();
+});
+
+test("the Admin sees the pending attempt with its images and must give a reason to reject", async ({ page }) => {
+  const decisions: { approve: boolean; note: string | null }[] = [];
+  const imageRequests: string[] = [];
+  const row = { id: "k1", email: "thu@example.test", accountName: "Nguyễn Văn Thử", fullName: "Nguyễn Văn Thử", dateOfBirth: "2000-03-15", age: 26, cccdLast4: "0001", qrRead: false, method: "Upload", flags: "manual-entry", status: "PENDING", reasonCode: null, livenessPassed: null, spoofScore: null, matchScore: null, matchThreshold: null, submittedAt: "2026-12-07T03:00:00Z", reviewedAt: null };
+  let pending = true;
+  await page.addInitScript(() => {
+    sessionStorage.setItem("escrow.session", JSON.stringify({ accessToken: "admin", expiresAt: "2099-01-01T00:00:00Z", user: { id: "a", fullName: "Admin", email: "viego.hvnh@gmail.com" } }));
+  });
+  await rpc(page);
+  await page.route("**/api/**", route => {
+    const request: Request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path.includes("/admin/kyc/k1/images/")) { imageRequests.push(path.split("/").at(-1)!); return route.fulfill({ body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" }); }
+    if (path.endsWith("/admin/kyc/k1/decision")) {
+      const body = request.postDataJSON(); decisions.push(body);
+      pending = false;
+      return route.fulfill({ json: { submission: { ...row, status: body.approve ? "VERIFIED" : "REJECTED" }, walletAddress: null, reviewNote: body.note, images: [], imagesDeletedAt: "2026-12-07T04:00:00Z", log: [] } });
+    }
+    if (path.endsWith("/admin/kyc/k1")) return route.fulfill({ json: { submission: row, walletAddress: "0x2222222222222222222222222222222222222222", reviewNote: null, images: ["back", "front", "selfie"], imagesDeletedAt: null, log: [] } });
+    if (path.endsWith("/admin/kyc")) return route.fulfill({ json: url.searchParams.get("status") === "PENDING" && pending ? [row] : [] });
+    return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
+      : path.endsWith("/wallets/me") ? { linked: true, address: "0x1111111111111111111111111111111111111111", chainId: 31337, custodial: true }
+      : path.endsWith("/admin/accounts") ? { accounts: [], ledgerTotalWei: "0", ledgerTotalVnd: "0", treasuryWei: "0", contractWei: "0" }
+      : path.endsWith("/wallets/account") ? { balanceWei: "0", lockedWei: "0" }
+      : [] });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quản trị", exact: true }).click();
+  const queue = page.getByRole("region", { name: "Hồ sơ eKYC" });
+  await expect(queue).toBeVisible();
+  await queue.getByRole("button", { name: /Nguyễn Văn Thử/ }).click();
+  await expect(queue.getByText("Nhập tay vì không đọc được QR", { exact: true })).toBeVisible();
+  await expect(queue.getByText("26 tuổi", { exact: false }).first()).toBeVisible();
+  await expect(queue.getByRole("img", { name: "Ảnh chân dung" })).toBeVisible();
+  expect(imageRequests.sort()).toEqual(["back", "front", "selfie"]);
+
+  const reject = queue.getByRole("button", { name: "Từ chối", exact: true });
+  await expect(reject).toBeDisabled();
+  await queue.getByLabel(/Lý do/).fill("Ảnh chân dung bị lóa");
+  await expect(reject).toBeEnabled();
+  await reject.click();
+  await expect.poll(() => decisions.length).toBe(1);
+  expect(decisions[0]).toEqual({ approve: false, note: "Ảnh chân dung bị lóa" });
+  await expect(queue.getByText("Không có hồ sơ.", { exact: true })).toBeVisible();
+});

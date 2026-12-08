@@ -12,6 +12,7 @@ using StudentEscrow.API.Common;
 using StudentEscrow.Application.Auth;
 using StudentEscrow.Application.Wallets;
 using StudentEscrow.Application.Kyc;
+using StudentEscrow.Infrastructure.Kyc;
 using StudentEscrow.Infrastructure.Wallets;
 using StudentEscrow.Infrastructure.Auth;
 using StudentEscrow.Infrastructure.Persistence;
@@ -80,6 +81,10 @@ builder.Services.AddScoped<IWalletRepository, WalletRepository>();
 builder.Services.AddScoped<IWalletService, WalletService>();
 builder.Services.AddScoped<IKycRepository, KycRepository>();
 builder.Services.AddScoped<IKycService, KycService>();
+builder.Services.AddSingleton(_ => KycVault.Load(kycSettings, builder.Environment.IsDevelopment()));
+builder.Services.AddSingleton<KycImageReader>();
+builder.Services.AddScoped<EkycService>();
+builder.Services.AddHostedService<KycDraftPurger>();
 builder.Services.AddDbContext<StudentEscrowDbContext>(options => options.UseSqlServer(connectionString));
 var blockchain = builder.Configuration.GetSection("Blockchain").Get<BlockchainSettings>() ?? new BlockchainSettings();
 if (blockchain.PollSeconds is < 1 or > 60 || blockchain.BatchSize is < 1 or > 100

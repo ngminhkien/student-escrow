@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { login, register as registerAccount } from "../../services/auth";
 import type { RunAction, Session } from "../../domain/types";
 import { Icon } from "../../shared/ui/Icon";
-export default function AuthForm({ busy, run, onSession }: { busy: boolean; run: RunAction; onSession: (session: Session) => void }) {
+export default function AuthForm({ busy, run, onSession }: { busy: boolean; run: RunAction; onSession: (session: Session, registered: boolean) => void }) {
   const [register, setRegister] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -12,7 +12,7 @@ export default function AuthForm({ busy, run, onSession }: { busy: boolean; run:
     void run(register ? "Đăng ký" : "Đăng nhập", async () => {
       const input = { email: String(data.get("email") ?? "").trim(), password: String(data.get("password") ?? "") };
       const result = await (register ? registerAccount({ ...input, fullName: String(data.get("fullName") ?? "").trim(), useExternalWallet: data.get("walletMode") === "external" }) : login(input));
-      onSession(result);
+      onSession(result, register);
     });
   }
   return <div className="auth-layout"><aside className="auth-aside"><span className="auth-kicker"><Icon name="shield" size={17} />THỎA THUẬN RÕ RÀNG · KÝ QUỸ MINH BẠCH</span>

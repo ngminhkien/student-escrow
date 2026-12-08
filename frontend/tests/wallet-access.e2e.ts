@@ -47,12 +47,11 @@ for (const admin of [false, true]) for (const failure of ["wrong", "disconnected
     await expect(page.getByRole("button", { name: "Đăng xuất", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Đồng bộ ví", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Nộp KYC demo", exact: true })).toBeDisabled();
-    await expect(page.getByLabel("Họ tên demo")).toBeDisabled();
+    // Identity is checked per account, not per wallet: it stays open while the wallet is wrong.
+    await expect(page.getByRole("button", { name: "Xác minh danh tính", exact: true })).toBeEnabled();
     await page.evaluate(() => (window as any).__setWallet("correct"));
     await expect(page.getByText("Ví đã sẵn sàng", { exact: true })).toBeVisible();
     await expect(page.locator("#wallet-access-warning")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Nộp KYC demo", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: admin ? "Quản trị" : "Đơn hàng", exact: true }).click();
     if (admin) await page.getByLabel("Địa chỉ ví cần quản lý").fill("0x3333333333333333333333333333333333333333");
     await expect(page.getByRole("button", { name: admin ? "Tra cứu" : "Tải lại đơn", exact: true })).toBeEnabled();

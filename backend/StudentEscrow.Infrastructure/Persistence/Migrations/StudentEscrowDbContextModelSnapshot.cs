@@ -149,28 +149,115 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.ToTable("JobPost");
                 });
 
+            modelBuilder.Entity("StudentEscrow.Domain.Kyc.KycReviewLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("AdminUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminUserId");
+
+                    b.HasIndex("SubmissionId");
+
+                    b.ToTable("KycReviewLogs", (string)null);
+                });
+
             modelBuilder.Entity("StudentEscrow.Domain.Kyc.KycSubmission", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<byte[]>("CccdHmac")
+                        .HasMaxLength(32)
+                        .HasColumnType("varbinary(32)");
+
+                    b.Property<string>("CccdLast4")
+                        .HasMaxLength(4)
+                        .HasColumnType("nchar(4)")
+                        .IsFixedLength();
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date");
+
                     b.Property<string>("DocumentReference")
-                        .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("FaceSubmittedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Flags")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTimeOffset?>("ImagesDeletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool?>("LivenessPassed")
+                        .HasColumnType("bit");
+
+                    b.Property<double?>("MatchScore")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("MatchThreshold")
+                        .HasColumnType("float");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("ModelVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("QrRead")
+                        .HasColumnType("bit");
+
                     b.Property<string>("ReasonCode")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTimeOffset?>("ReviewedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -179,9 +266,11 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                         .HasColumnType("rowversion");
 
                     b.Property<string>("SelfieReference")
-                        .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<double?>("SpoofScore")
+                        .HasColumnType("float");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -189,7 +278,6 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(16)");
 
                     b.Property<string>("StudentNumber")
-                        .IsRequired()
                         .HasMaxLength(29)
                         .HasColumnType("nvarchar(29)");
 
@@ -199,15 +287,24 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("WalletLinkId")
+                    b.Property<Guid?>("WalletLinkId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("CccdHmac")
+                        .IsUnique()
+                        .HasFilter("[CccdHmac] IS NOT NULL AND [Status] IN ('PENDING','VERIFIED')");
 
-                    b.HasIndex("WalletLinkId")
-                        .IsUnique();
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasFilter("[Status] IN ('DRAFT','PENDING','VERIFIED')");
+
+                    b.HasIndex("WalletLinkId");
+
+                    b.HasIndex("Status", "SubmittedAt");
 
                     b.ToTable("KycSubmissions", (string)null);
                 });
@@ -1332,8 +1429,27 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("StudentEscrow.Domain.Kyc.KycReviewLog", b =>
+                {
+                    b.HasOne("StudentEscrow.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("AdminUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentEscrow.Domain.Kyc.KycSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("SubmissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudentEscrow.Domain.Kyc.KycSubmission", b =>
                 {
+                    b.HasOne("StudentEscrow.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("StudentEscrow.Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -1343,8 +1459,7 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.HasOne("StudentEscrow.Domain.Wallets.WalletLink", null)
                         .WithMany()
                         .HasForeignKey("WalletLinkId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("StudentEscrow.Domain.Ledger.BankTransaction", b =>

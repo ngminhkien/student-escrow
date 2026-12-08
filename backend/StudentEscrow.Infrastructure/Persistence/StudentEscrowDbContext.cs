@@ -12,6 +12,7 @@ public sealed class StudentEscrowDbContext(DbContextOptions<StudentEscrowDbConte
     public DbSet<WalletLink> WalletLinks => Set<WalletLink>();
     public DbSet<WalletChallenge> WalletChallenges => Set<WalletChallenge>();
     public DbSet<KycSubmission> KycSubmissions => Set<KycSubmission>();
+    public DbSet<KycReviewLog> KycReviewLogs => Set<KycReviewLog>();
     public DbSet<CustodialWallet> CustodialWallets => Set<CustodialWallet>();
     public DbSet<LedgerAccount> LedgerAccounts => Set<LedgerAccount>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
@@ -54,15 +55,36 @@ public sealed class StudentEscrowDbContext(DbContextOptions<StudentEscrowDbConte
         kyc.ToTable("KycSubmissions");
         kyc.HasKey(entity => entity.Id);
         kyc.Property(entity => entity.FullName).HasMaxLength(100).IsRequired();
-        kyc.Property(entity => entity.StudentNumber).HasMaxLength(29).IsRequired();
-        kyc.Property(entity => entity.DocumentReference).HasMaxLength(32).IsRequired();
-        kyc.Property(entity => entity.SelfieReference).HasMaxLength(32).IsRequired();
+        kyc.Property(entity => entity.StudentNumber).HasMaxLength(29);
+        kyc.Property(entity => entity.DocumentReference).HasMaxLength(32);
+        kyc.Property(entity => entity.SelfieReference).HasMaxLength(32);
         kyc.Property(entity => entity.Status).HasMaxLength(16).IsRequired();
+        kyc.Property(entity => entity.Method).HasMaxLength(16);
         kyc.Property(entity => entity.ReasonCode).HasMaxLength(64);
+        kyc.Property(entity => entity.CccdLast4).HasMaxLength(4).IsFixedLength();
+        kyc.Property(entity => entity.CccdHmac).HasMaxLength(32);
+        kyc.Property(entity => entity.Flags).HasMaxLength(200);
+        kyc.Property(entity => entity.ModelVersion).HasMaxLength(100);
+        kyc.Property(entity => entity.ReviewNote).HasMaxLength(500);
         kyc.Property(entity => entity.RowVersion).IsRowVersion();
-        kyc.HasIndex(entity => entity.WalletLinkId).IsUnique();
+        // One open attempt per user; rejected attempts stay as history.
+        kyc.HasIndex(entity => entity.UserId).IsUnique().HasFilter("[Status] IN ('DRAFT','PENDING','VERIFIED')");
+        // One card per account: the full number is never stored, only its HMAC.
+        kyc.HasIndex(entity => entity.CccdHmac).IsUnique().HasFilter("[CccdHmac] IS NOT NULL AND [Status] IN ('PENDING','VERIFIED')");
+        kyc.HasIndex(entity => new { entity.Status, entity.SubmittedAt });
         kyc.HasOne<User>().WithMany().HasForeignKey(entity => entity.UserId).OnDelete(DeleteBehavior.Restrict);
+        kyc.HasOne<User>().WithMany().HasForeignKey(entity => entity.ReviewedByUserId).OnDelete(DeleteBehavior.Restrict);
         kyc.HasOne<WalletLink>().WithMany().HasForeignKey(entity => entity.WalletLinkId).OnDelete(DeleteBehavior.Restrict);
+
+        var kycLog = modelBuilder.Entity<KycReviewLog>();
+        kycLog.ToTable("KycReviewLogs");
+        kycLog.HasKey(entity => entity.Id);
+        kycLog.Property(entity => entity.Decision).HasMaxLength(16).IsRequired();
+        kycLog.Property(entity => entity.ReasonCode).HasMaxLength(64);
+        kycLog.Property(entity => entity.Note).HasMaxLength(500);
+        kycLog.HasIndex(entity => entity.SubmissionId);
+        kycLog.HasOne<KycSubmission>().WithMany().HasForeignKey(entity => entity.SubmissionId).OnDelete(DeleteBehavior.Cascade);
+        kycLog.HasOne<User>().WithMany().HasForeignKey(entity => entity.AdminUserId).OnDelete(DeleteBehavior.Restrict);
 
         var custodial = modelBuilder.Entity<CustodialWallet>();
         custodial.ToTable("CustodialWallets");

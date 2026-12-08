@@ -22,11 +22,14 @@ public sealed class WalletKycSchemaTests
     }
 
     [Fact]
-    public void KycHasUniqueWalletAndSqlRowVersionConcurrencyToken()
+    public void KycHasOneOpenAttemptPerUserOneCardPerAccountAndSqlRowVersion()
     {
         using var database = Database();
         var kyc = database.Model.FindEntityType(typeof(KycSubmission))!;
-        Assert.Contains(kyc.GetIndexes(), index => index.IsUnique && index.Properties.Single().Name == nameof(KycSubmission.WalletLinkId));
+        Assert.Contains(kyc.GetIndexes(), index => index.IsUnique && index.Properties.Single().Name == nameof(KycSubmission.UserId)
+            && index.GetFilter() == "[Status] IN ('DRAFT','PENDING','VERIFIED')");
+        Assert.Contains(kyc.GetIndexes(), index => index.IsUnique && index.Properties.Single().Name == nameof(KycSubmission.CccdHmac)
+            && index.GetFilter()!.Contains("'PENDING','VERIFIED'"));
         var version = kyc.FindProperty(nameof(KycSubmission.RowVersion))!;
         Assert.True(version.IsConcurrencyToken);
         Assert.Equal("rowversion", version.GetColumnType());

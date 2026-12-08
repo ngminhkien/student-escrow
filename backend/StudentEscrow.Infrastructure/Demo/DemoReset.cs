@@ -39,7 +39,7 @@ public static class DemoReset
         await db.Set<ChainDeployment>().ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         var kycWallets = await (from kyc in db.KycSubmissions.AsNoTracking()
-                                join link in db.WalletLinks.AsNoTracking() on kyc.WalletLinkId equals link.Id
+                                join link in db.WalletLinks.AsNoTracking() on kyc.UserId equals link.UserId
                                 where kyc.Status == "VERIFIED"
                                 select link.Address).ToListAsync(ct);
         // An Admin's decision on the old chain outranks mock KYC, so a revoked wallet stays revoked.

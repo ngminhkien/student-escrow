@@ -1,5 +1,5 @@
 import { api } from "../infrastructure/http/client";
-import type { Deposit, Kyc, KycSubmission, LinkedWallet, Session, WalletAccount, WalletChallenge, WalletChallengeRequest, WalletLinkRequest } from "../domain/types";
+import type { Deposit, Kyc, KycSubmission, ManualCccd, LinkedWallet, Session, WalletAccount, WalletChallenge, WalletChallengeRequest, WalletLinkRequest } from "../domain/types";
 
 export const getProfile = (token: string, signal?: AbortSignal): Promise<Session["user"]> => api("/users/me", token, "GET", undefined, signal);
 export const getLinkedWallet = (token: string, signal?: AbortSignal): Promise<LinkedWallet> => api("/wallets/me", token, "GET", undefined, signal);
@@ -13,3 +13,16 @@ export const getKyc = (token: string, signal?: AbortSignal): Promise<Kyc> => api
 export const createWalletChallenge = (token: string, input: WalletChallengeRequest, signal?: AbortSignal): Promise<WalletChallenge> => api("/wallets/challenges", token, "POST", input, signal);
 export const linkWallet = (token: string, input: WalletLinkRequest, signal?: AbortSignal): Promise<LinkedWallet> => api("/wallets/link", token, "POST", input, signal);
 export const submitKyc = (token: string, input: KycSubmission, signal?: AbortSignal): Promise<Kyc> => api("/kyc/submissions", token, "POST", input, signal);
+
+// eKYC step 1: both sides of the CCCD; the typed details are sent only after the QR could not be read.
+export function submitCccd(token: string, front: File, back: File, manual?: ManualCccd): Promise<Kyc> {
+  const data = new FormData();
+  data.append("front", front); data.append("back", back);
+  if (manual) { data.append("number", manual.number); data.append("fullName", manual.fullName); data.append("dateOfBirth", manual.dateOfBirth); }
+  return api("/kyc/ekyc/document", token, "POST", data);
+}
+export function submitSelfie(token: string, selfie: File): Promise<Kyc> {
+  const data = new FormData();
+  data.append("selfie", selfie);
+  return api("/kyc/ekyc/selfie", token, "POST", data);
+}

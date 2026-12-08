@@ -8,9 +8,12 @@ namespace StudentEscrow.Infrastructure.Persistence;
 
 public sealed class KycRepository(StudentEscrowDbContext database) : IKycRepository
 {
-    public Task<KycSubmission?> FindAsync(Guid userId, Guid walletLinkId, CancellationToken cancellationToken) =>
-        database.KycSubmissions.AsNoTracking().SingleOrDefaultAsync(
-            entity => entity.UserId == userId && entity.WalletLinkId == walletLinkId, cancellationToken);
+    public Task<KycSubmission?> FindAsync(Guid userId, CancellationToken cancellationToken) => Current(database, userId)
+        .AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+
+    public static IQueryable<KycSubmission> Current(StudentEscrowDbContext database, Guid userId) =>
+        database.KycSubmissions.Where(entity => entity.UserId == userId)
+            .OrderBy(entity => entity.Status == KycStatus.Rejected ? 1 : 0).ThenByDescending(entity => entity.SubmittedAt);
 
     public async Task SaveAsync(KycSubmission submission, KycSubmission? previous, CancellationToken cancellationToken)
     {
@@ -19,7 +22,7 @@ public sealed class KycRepository(StudentEscrowDbContext database) : IKycReposit
         {
             if (previous is not null)
             {
-                if (previous.Status == "VERIFIED")
+                if (previous.Status == KycStatus.Verified)
                 {
                     throw new ApplicationError("KYC_ALREADY_VERIFIED", "Verified mock KYC cannot be replaced.", 409);
                 }

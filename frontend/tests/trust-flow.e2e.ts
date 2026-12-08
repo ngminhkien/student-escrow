@@ -16,7 +16,7 @@ const parties = { buyer: { fullName: "Buyer Test", maskedEmail: "bu***@example.t
 type Options = { account?: string; state?: string | null; arbiters?: { fullName: string; address: string }[]; tamperTerms?: boolean; email?: string; listed?: boolean };
 async function fixture(page: Page, options: Options = {}) {
   const account = options.account ?? buyer;
-  const posted = { drafts: [] as any[], actions: [] as any[], arbiters: [] as any[] };
+  const posted = { drafts: [] as any[], actions: [] as any[], arbiters: [] as any[], rulings: [] as any[] };
   await page.addInitScript(({ email }) => {
     sessionStorage.setItem("escrow.session", JSON.stringify({ accessToken: "trust", expiresAt: "2099-01-01T00:00:00Z", user: { id: "trust", fullName: "Trust test", email } }));
   }, { email: options.email ?? "user@example.test" });
@@ -38,6 +38,7 @@ async function fixture(page: Page, options: Options = {}) {
       return email === "seller@example.test" ? route.fulfill({ json: { fullName: "Seller Test", maskedEmail: "se***@example.test", address: seller } })
         : route.fulfill({ status: 404, json: { code: "PARTY_NOT_FOUND", message: "Không tìm thấy tài khoản có ví với email này.", traceId: "t" } });
     }
+    if (path.endsWith("/ruling")) { posted.rulings.push(route.request().postDataJSON()); return route.fulfill({ json: { openedByRole: null, reason: null, reasonLabel: "Không ghi lý do", detail: null, createdAt: "2026-12-07T00:00:00Z", rulingSellerShareBps: 7000, rulingText: "x", ruledAt: "2026-12-07T00:00:00Z" } }); }
     if (path.endsWith("/actions")) { posted.actions.push(route.request().postDataJSON()); return route.fulfill({ json: { transactionHash: "0x" + "12".repeat(32) } }); }
     if (path.endsWith("/admin/arbiters")) { posted.arbiters.push(route.request().postDataJSON()); return route.fulfill({ json: { transactionHash: "0x" + "12".repeat(32) } }); }
     if (path.endsWith("/admin/accounts")) return route.fulfill({ json: { ledgerTotalWei: "0", ledgerTotalVnd: "0", treasuryWei: "0", contractWei: "0", accounts: [
@@ -204,7 +205,12 @@ test("Admin rules on a dispute from its Phân xử tab and has no way to create 
   await expect(page.getByRole("group", { name: "Vai trò giao dịch" })).toHaveCount(0);
   await page.getByRole("button", { name: `Mở đơn ${draft.description}`, exact: true }).click();
   await page.getByLabel("Phần Seller được hưởng (%)", { exact: true }).fill("70");
-  await page.getByRole("button", { name: "Phân xử và thanh toán", exact: true }).click();
+  // GĐ 7: the written reason is recorded before the payout is signed.
+  const resolve = page.getByRole("button", { name: "Phân xử và thanh toán", exact: true });
+  await expect(resolve).toBeDisabled();
+  await page.getByLabel("Lý do phân xử", { exact: true }).fill("Đạt 2/3 tiêu chí; thiếu phần âm thanh theo bằng chứng.");
+  await resolve.click();
+  await expect.poll(() => posted.rulings).toEqual([{ sellerShareBps: 7000, text: "Đạt 2/3 tiêu chí; thiếu phần âm thanh theo bằng chứng." }]);
   await expect.poll(() => posted.actions).toEqual([{ action: "resolve", sellerShareBps: 7000 }]);
 });
 

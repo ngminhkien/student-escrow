@@ -20,7 +20,16 @@ export type DepositPayoutStatus = "Queued" | "Sending" | "Sent";
 export type AdminAccount = { userId: string; email: string; fullName: string; address: string; custodial: boolean; balanceWei: string; balanceVnd: string; chainBalanceWei: string; kycStatus: string; verifiedOnChain: boolean; approvedArbiter: boolean };
 export type AdminAccounts = { accounts: AdminAccount[]; ledgerTotalWei: string; ledgerTotalVnd: string; treasuryWei: string; contractWei: string };
 export type OrderAction = "create" | "accept" | "cancel" | "deposit" | "deliver" | "confirm" | "dispute" | "refund" | "claim" | "timeout" | "resolve";
-export type Kyc = { status: string; isMock: boolean; reasonCode: string | null; maskedStudentNumber: string | null };
+export type KycStatus = "NOT_SUBMITTED" | "DRAFT" | "PENDING" | "VERIFIED" | "REJECTED";
+export type Kyc = { status: string; isMock: boolean; reasonCode: string | null; maskedStudentNumber: string | null;
+  method?: string | null; fullName?: string | null; dateOfBirth?: string | null; cccdLast4?: string | null; qrRead?: boolean;
+  flags?: string | null; reasonLabel?: string | null; reviewNote?: string | null; submittedAt?: string | null; reviewedAt?: string | null };
+export type ManualCccd = { number: string; fullName: string; dateOfBirth: string };
+export type KycAdminRow = { id: string; email: string; accountName: string; fullName: string; dateOfBirth: string | null; age: number | null;
+  cccdLast4: string | null; qrRead: boolean; method: string | null; flags: string | null; status: string; reasonCode: string | null;
+  livenessPassed: boolean | null; spoofScore: number | null; matchScore: number | null; matchThreshold: number | null; submittedAt: string; reviewedAt: string | null };
+export type KycReviewEntry = { decision: string; reasonCode: string | null; note: string | null; adminEmail: string | null; at: string };
+export type KycAdminDetail = { submission: KycAdminRow; walletAddress: string | null; reviewNote: string | null; images: string[]; imagesDeletedAt: string | null; log: KycReviewEntry[] };
 export type NetworkStatus = {
   status: string; deploymentId?: string; chainId?: string; contractAddress?: string;
   deploymentBlock?: number; deploymentBlockHash?: string; lastIndexedBlock?: number; checkedAt?: string;

@@ -899,3 +899,29 @@ tr.selected { background: #f0f0f0; }
 .addendum-form h4, .addendum-form p { margin: 0; }
 .addendum-open { margin-top: 10px; }
 .addendum-label { font-size: 12px; }
+/* eKYC (plan 12.5) */
+.ekyc-page { max-width: 880px; margin: 0 auto; }
+.ekyc-steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 8px 0 16px; flex-wrap: wrap; }
+.ekyc-steps li { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.ekyc-steps li.current { border-color: currentColor; color: inherit; font-weight: 600; }
+.ekyc-steps li.done { background: #f2f7f2; color: #2f6b3a; }
+.ekyc-form { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.ekyc-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.ekyc-preview { display: block; width: 100%; max-height: 220px; object-fit: contain; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: #fafafa; }
+.ekyc-preview.empty { height: 120px; display: grid; place-items: center; color: var(--muted); }
+.ekyc-manual { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.ekyc-read { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.ekyc-read dd { margin: 0; }
+.ekyc-read ul { margin: 0; padding-left: 18px; }
+.ekyc-privacy { font-size: 13px; margin-top: 16px; }
+.admin-kyc .kyc-queue { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.admin-kyc .kyc-row { width: 100%; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; text-align: left; background: #fafafa; color: inherit; border: 1px solid var(--line); }
+.kyc-detail { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; padding: 12px 14px; }
+.kyc-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.kyc-facts dd { margin: 0; }
+.kyc-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 12px 0; }
+.kyc-image { margin: 0; }
+.kyc-image figcaption { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.kyc-image img { width: 100%; max-height: 260px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #111; }
+.kyc-decision textarea { width: 100%; }
+.kyc-log { padding-left: 18px; font-size: 13px; }

@@ -17,16 +17,33 @@ public sealed class KycRequest
 
 public sealed record KycResponse(string Status, bool IsMock, bool WalletLinked, string? WalletAddress,
     string? MaskedStudentNumber, string? ReasonCode, DateTimeOffset? SubmittedAt, DateTimeOffset? ReviewedAt,
-    string OnChainVerificationStatus = "NOT_IMPLEMENTED", bool CanCreateEscrow = false);
+    string OnChainVerificationStatus = "NOT_IMPLEMENTED", bool CanCreateEscrow = false,
+    string? Method = null, string? FullName = null, DateOnly? DateOfBirth = null, string? CccdLast4 = null,
+    bool QrRead = false, string? Flags = null, string? ReasonLabel = null, string? ReviewNote = null, bool MockEnabled = false);
 
 public sealed class KycSettings
 {
     public bool EnableMockVerification { get; set; }
+    // Base64 of 32 random bytes each; take precedence over the files, which Development creates on first use.
+    public string ImageKey { get; set; } = string.Empty;
+    public string ImageKeyFile { get; set; } = "../../.runtime/kyc-image.key";
+    public string HmacKey { get; set; } = string.Empty;
+    public string HmacKeyFile { get; set; } = "../../.runtime/kyc-hmac.key";
+    // Encrypted images waiting for a decision. Ignored by git.
+    public string StorageDirectory { get; set; } = "../../.runtime/kyc";
+    public int MaxImageBytes { get; set; } = 10 * 1024 * 1024;
+    // Measured on the image scaled to 1200 px on its longest side. Tune with real photos.
+    public int MinLongSide { get; set; } = 900;
+    public double MinSharpness { get; set; } = 40;
+    public double MinBrightness { get; set; } = 50;
+    public double MaxBrightness { get; set; } = 215;
+    public double MaxEdgeDensity { get; set; } = 0.18;
 }
 
 public interface IKycRepository
 {
-    Task<KycSubmission?> FindAsync(Guid userId, Guid walletLinkId, CancellationToken cancellationToken);
+    // The attempt that is not REJECTED, else the latest rejected one.
+    Task<KycSubmission?> FindAsync(Guid userId, CancellationToken cancellationToken);
     Task SaveAsync(KycSubmission submission, KycSubmission? previous, CancellationToken cancellationToken);
 }
 

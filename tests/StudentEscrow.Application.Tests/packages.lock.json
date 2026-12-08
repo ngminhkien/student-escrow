@@ -825,6 +825,25 @@
         "resolved": "6.5.0",
         "contentHash": "QWINE2x3MbTODsWT1Gh71GaGb5icBz4chS8VYvTgsBnsi8esgN6wtHhydd7fvToWECYGq7T4cgBBDiKD/363fg=="
       },
+      "SkiaSharp": {
+        "type": "Transitive",
+        "resolved": "4.159.0",
+        "contentHash": "8vtRQYuOVdK9PzZ4R9bdyc9JCDclakO1JmMMSR90ODDaLnPRd1+7R3nAjCNWMIBJfsmPZ9hJNK356o3TETE6RQ==",
+        "dependencies": {
+          "SkiaSharp.NativeAssets.Win32": "4.159.0",
+          "SkiaSharp.NativeAssets.macOS": "4.159.0"
+        }
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "4.159.0",
+        "contentHash": "s3n/xJPxbEFISW9bd+MJFtzpMxuKkF5LLEeFPQndhaC3m2FmAAJ9mvmpPBecCdzQc/r9GOv1eYgwSkd41vimVw=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "4.159.0",
+        "contentHash": "CaXGpYyLv7z3NDnZXmT2p+NeDJXFhjmcunNH9Q0rYS98iRYF2cNNK44YoF63oVYarFSNJzIPE+IyobGHG3TzsA=="
+      },
       "Swashbuckle.AspNetCore.Swagger": {
         "type": "Transitive",
         "resolved": "10.2.3",
@@ -948,6 +967,20 @@
           "xunit.extensibility.core": "[2.5.3]"
         }
       },
+      "ZXing.Net": {
+        "type": "Transitive",
+        "resolved": "0.16.11",
+        "contentHash": "OZfAVu88hl87BffQ+rlWCj/vLvAhhCK4QnFaoveeF/MY8SjHNSYBQ3qyUEWlPKNgBQGh1syXhCDg10vUnCsqkg=="
+      },
+      "ZXing.Net.Bindings.SkiaSharp": {
+        "type": "Transitive",
+        "resolved": "0.16.25",
+        "contentHash": "MLZA5EFor523RMk/+q2f8pfflceOoPoIZ5iLGBFAXHCnHyEsiV9JXtIrLLCIk/wK9pW2hlU5FR2yiNUUrqGdYQ==",
+        "dependencies": {
+          "SkiaSharp": "4.154.0",
+          "ZXing.Net": "0.16.11"
+        }
+      },
       "studentescrow.api": {
         "type": "Project",
         "dependencies": {
@@ -977,9 +1010,11 @@
           "Nethereum.JsonRpc.RpcClient": "[6.1.0, )",
           "Nethereum.Signer": "[6.1.0, )",
           "Newtonsoft.Json": "[13.0.4, )",
+          "SkiaSharp": "[4.159.0, )",
           "StudentEscrow.Application": "[1.0.0, )",
           "System.IdentityModel.Tokens.Jwt": "[8.19.2, )",
-          "System.Security.Cryptography.Pkcs": "[10.0.14, )"
+          "System.Security.Cryptography.Pkcs": "[10.0.14, )",
+          "ZXing.Net.Bindings.SkiaSharp": "[0.16.25, )"
         }
       },
       "studentescrow.risktraining": {

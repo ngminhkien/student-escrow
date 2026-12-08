@@ -45,6 +45,8 @@ export default function App() {
     : ["orders", "market", "jobs", "wallet"].includes(selectedTab) && accountant ? "accounting"
     // The Admin is the Arbiter, which may not be a party, so it has no marketplace or wallet tabs.
     : ["market", "jobs", "wallet"].includes(selectedTab) && admin ? "orders" : selectedTab;
+  // Plan 12.5: eKYC opens right after sign-up and stays open across tab changes until closed.
+  const [ekycOpen, setEkycOpen] = useState(false);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -65,6 +67,7 @@ export default function App() {
   const ledger = useWalletAccount(identity, custodial, liveRevision);
   const working = !!busy || walletSession.checking;
   useEffect(() => { setLinkedState(null); setNotice(""); setError(""); }, [identity]);
+  useEffect(() => { if (!identity) setEkycOpen(false); }, [identity]);
   useEffect(() => {
     const follow = () => { const value = receiptInUrl(); setReceipt(value); if (value) setTab("chain"); };
     window.addEventListener("popstate", follow);
@@ -141,9 +144,9 @@ export default function App() {
     {session && tab !== "chain" && linked && !linked.linked && <div id="wallet-access-warning" className="banner onboarding-banner" role="alert"><div><strong>Hoàn tất thiết lập tài khoản</strong><p>Tài khoản chưa liên kết ví. Các nút chức năng đang bị khóa. Kết nối và ký liên kết ví một lần để bắt đầu sử dụng.</p></div><button className="secondary" onClick={() => setTab("account")}>Thiết lập ví</button></div>}
     {session && network.status !== "Ready" && <p className="banner">Kết nối blockchain chưa sẵn sàng. Bạn vẫn có thể xem tài khoản; các giao dịch sẽ mở khi kết nối được khôi phục.</p>}
     <div className="feedback" aria-live="polite">{busy && <p role="status">{busy}…{!custodial && " Nếu có yêu cầu ký, hãy mở MetaMask."}</p>}{(error || expired) && <p className="banner" role="alert">{error || "Phiên đăng nhập hết hạn. Đăng nhập lại để tiếp tục."}</p>}{notice && <p role="status">{notice}</p>}</div>
-    {tab === "account" && (session ? <AccountPanel key={identity} session={session} account={account} canSign={canSign && !!linked && (!linked.linked || matched)} network={network} busy={working} run={run} onLinked={onLinked} revision={liveRevision} chooseWallet={wallet.changeAccount} ledger={ledger?.value} />
+    {tab === "account" && (session ? <AccountPanel key={identity} session={session} account={account} canSign={canSign && !!linked && (!linked.linked || matched)} network={network} busy={working} run={run} onLinked={onLinked} revision={liveRevision} chooseWallet={wallet.changeAccount} ledger={ledger?.value} ekycOpen={ekycOpen} setEkycOpen={setEkycOpen} />
       : receipt ? <div className="receipt-public"><ReceiptView hash={receipt} network={network} standalone /><div className="receipt-public-note"><p>Ai có link này đều xem được biên lai, không cần tài khoản.</p><a className="button secondary" href={location.pathname}>Đăng nhập</a></div></div>
-      : <AuthForm busy={!!busy} run={run} onSession={value => { changeSession(value); setTab(isAdminAccount(value) ? "admin" : "orders"); }} />)}
+      : <AuthForm busy={!!busy} run={run} onSession={(value, registered) => { changeSession(value); setEkycOpen(registered); setTab(registered ? "account" : isAdminAccount(value) ? "admin" : "orders"); }} />)}
     {session && tab === "chain" && <ChainExplorer network={network} revision={liveRevision} token={identity} admin={admin} receipt={receipt} onCloseReceipt={closeReceipt} />}
     {session && tab === "wallet" && <WalletPage key={identity} session={session} linked={linked} ledger={ledger?.value} account={account} canSign={canSign && matched} busy={working} run={run} revision={liveRevision} goToAccount={() => setTab("account")} />}
     {session && <fieldset className="wallet-action-gate" disabled={!walletReady} aria-describedby={!walletReady ? "wallet-access-warning" : undefined}>

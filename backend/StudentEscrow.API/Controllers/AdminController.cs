@@ -29,11 +29,12 @@ public sealed class AdminController(CustodialChainService custody, LedgerService
                           join link in db.WalletLinks.AsNoTracking() on user.Id equals link.UserId
                           join account in db.LedgerAccounts.AsNoTracking() on user.Id equals account.UserId into accounts
                           from account in accounts.DefaultIfEmpty()
-                          join kyc in db.KycSubmissions.AsNoTracking() on link.Id equals kyc.WalletLinkId into submissions
-                          from kyc in submissions.DefaultIfEmpty()
                           orderby user.CreatedAt
                           select new { user.Id, user.Email, user.FullName, link.Address, link.IsCustodial,
-                              Balance = account == null ? 0m : account.BalanceWei, Kyc = kyc == null ? "NOT_SUBMITTED" : kyc.Status })
+                              Balance = account == null ? 0m : account.BalanceWei,
+                              Kyc = db.KycSubmissions.Where(kyc => kyc.UserId == user.Id)
+                                  .OrderBy(kyc => kyc.Status == "REJECTED" ? 1 : 0).ThenByDescending(kyc => kyc.SubmittedAt)
+                                  .Select(kyc => kyc.Status).FirstOrDefault() ?? "NOT_SUBMITTED" })
             .Take(200).ToListAsync(ct);
         var result = new List<AdminAccountResponse>();
         foreach (var row in rows)

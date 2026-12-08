@@ -90,6 +90,7 @@ async function register(page: Page, email: string, name = "Demo Student") {
   await page.getByRole("radio", { name: /Tự giữ ví bằng MetaMask/ }).check();
   await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
   await expect(page.getByRole("button", { name: "Đăng xuất", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Để sau", exact: true }).click();
   await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
   await expect(page.getByRole("button", { name: "Ký và liên kết ví" })).toBeEnabled();
   await page.getByRole("button", { name: "Ký và liên kết ví" }).click();
@@ -123,12 +124,7 @@ test("Real UI/API/SQL/chain: roles, KYC, files, settlement, wrong wallet/network
   await register(arbiter.page, `ui.${run}.arbiter@example.test`, arbiterName);
   console.log("PASS UI register/link for Buyer, Seller and Arbiter");
 
-  await buyer.page.getByLabel("Giấy tờ mẫu").selectOption("DEMO-DOCUMENT-FAIL");
-  await buyer.page.getByRole("button", { name: "Nộp KYC demo", exact: true }).click();
-  await expect(buyer.page.getByText("Bị từ chối", { exact: true })).toBeVisible();
-  await buyer.page.getByLabel("Giấy tờ mẫu").selectOption("DEMO-DOCUMENT-PASS");
-  await buyer.page.getByRole("button", { name: "Nộp KYC demo", exact: true }).click();
-  await expect(buyer.page.getByText("Đã xác minh", { exact: true })).toBeVisible();
+  // eKYC needs real photos (covered by tests/ekyc.e2e.ts with mocks); orders only need the Admin's on-chain verification.
 
   await admin.page.getByRole("button", { name: "Quản trị", exact: true }).click();
   for (const actor of [buyer, seller]) {
