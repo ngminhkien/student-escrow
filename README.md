@@ -164,6 +164,17 @@ Ngoài cách tạo đơn trực tiếp bằng email Seller, Buyer có thể đă
 
 Giao diện người dùng: **Sàn**, **Công việc**, **Đơn hàng**, **Ví** (nạp, rút, lịch sử số dư, tách khỏi Tài khoản), **Blockchain**, **Tài khoản** (hồ sơ, KYC, ví liên kết). Trang đơn chia ba vùng: tiến trình ở trên; việc cần làm, file và thỏa thuận bên trái; trò chuyện bên phải. Trên điện thoại, trò chuyện là một khung riêng chuyển bằng nút "Đơn hàng / Trò chuyện".
 
+## eKYC chạy local (CCCD, webcam, mô hình khuôn mặt)
+
+Sau khi đăng ký, người dùng tải ảnh hai mặt CCCD (đọc mã QR, kiểm tra đủ 18 tuổi, mỗi CCCD một tài khoản qua HMAC), rồi làm 3 thử thách webcam (quay trái, quay phải, chớp mắt, thứ tự do server ký) hoặc tải ảnh chân dung lên khi webcam lỗi. Ảnh mã hoá AES-GCM trong `.runtime/kyc/` và bị xoá ngay khi có quyết định.
+
+- **Mô hình phía trình duyệt** (chỉ hướng dẫn): `cd frontend; npm run models:face` tải MediaPipe Face Landmarker vào `frontend/public/mediapipe/`.
+- **Mô hình phía server** (quyết định): `.\scripts\fetch-kyc-models.ps1` tải SCRFD, ArcFace, 2d106 (InsightFace buffalo_l, chỉ dùng phi thương mại) và MiniFASNet V2/V1SE (Apache-2.0) vào `.runtime/models/` (khoảng 290 MB lần đầu, có kiểm SHA-256). `demo-run` tự gọi cả hai script. Chạy bằng ONNX Runtime trên CPU, khoảng 0,4 giây mỗi ảnh.
+- **Quyết định với webcam:** server kiểm lại từng khung (một khuôn mặt, nhìn thẳng ở khung 1 và 5, đúng hướng quay, mắt nhắm ở khung chớp, cùng một người suốt phiên), điểm người thật và điểm khớp với ảnh trên CCCD. Đạt rõ ràng và không có cờ nào → `VERIFIED` ngay. Điểm thấp rõ (ảnh in/màn hình, khác người, đổi người giữa chừng) → `REJECTED`, làm lại từ đầu. Không thấy đủ thử thách → giữ bản nháp, làm lại bước webcam. Còn lại → chờ Admin với điểm và bảng số liệu từng khung.
+- **Ảnh tải lên** (phương án B) và hồ sơ nhập tay luôn chờ Admin; mô hình chỉ cho điểm tham khảo.
+- Ngưỡng ở `Kyc:Face` (`MatchPassAt` 0,45, `MatchRejectBelow` 0,20, `LivePassAt` 0,70, `LiveRejectBelow` 0,30, …), chưa hiệu chỉnh bằng CCCD thật. Thiếu file mô hình thì mọi hồ sơ chờ Admin, gắn cờ "Máy chủ chưa cài mô hình khuôn mặt".
+- Test với mô hình thật: `FaceModelTests` chạy khi có `.runtime/models`; phần ảnh mẫu cần `STUDENT_ESCROW_FACE_SAMPLES` trỏ tới thư mục ảnh mẫu của [uniface](https://github.com/yakhyo/uniface/tree/main/assets/source) (repo không giữ ảnh người thật).
+
 ## Quy chuẩn demo đã chốt
 
 Người dùng đã chốt phạm vi: **ETH test + thuê thiết kế/lập trình landing page tĩnh**, thanh toán một lần. Chưa tạo token riêng. Đơn phải ghi rõ nội dung, tiêu chí nghiệm thu, số tiền, hạn giao, khoảng phản hồi và các bên trước khi tạo on-chain.

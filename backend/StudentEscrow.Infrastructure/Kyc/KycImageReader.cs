@@ -16,7 +16,27 @@ public sealed class KycImageReader(KycSettings settings)
     private const int MaxPixels = 50_000_000, MetricSide = 1200, StoredSide = 2000;
     private static readonly SKSamplingOptions Smooth = new(SKFilterMode.Linear, SKMipmapMode.Linear);
 
-    public async Task<KycImage> ReadAsync(Stream source, string label, bool card, CancellationToken ct)
+    public async Task<KycImage> ReadAsync(Stream source, string label, bool card, CancellationToken ct) =>
+        Read(await BufferAsync(source, label, ct), label, card);
+
+    // A webcam frame (option A). Size and light are checked on the frames where the user looks straight at the camera,
+    // which 12c compares with the card; blur only flags, since webcams are soft and turning the head smears a frame.
+    public async Task<(KycImage Image, bool Blurry)> ReadFrameAsync(Stream source, string label, bool frontal, CancellationToken ct)
+    {
+        var bytes = await BufferAsync(source, label, ct);
+        using var image = Decode(bytes) ?? throw new ApplicationError("IMAGE_UNREADABLE", $"Không đọc được {label}.", 400);
+        if (Math.Max(image.Width, image.Height) < settings.MinFrameLongSide)
+            throw new ApplicationError("FRAME_TOO_SMALL", $"Webcam cho ảnh quá nhỏ: cần cạnh dài ít nhất {settings.MinFrameLongSide} px.", 400);
+        var quality = Measure(image);
+        if (frontal && quality.Brightness < settings.MinBrightness)
+            throw new ApplicationError("FRAME_TOO_DARK", "Hình từ webcam quá tối. Bật thêm đèn rồi thử lại, hoặc tải ảnh chân dung lên.", 400);
+        if (frontal && quality.Brightness > settings.MaxBrightness)
+            throw new ApplicationError("FRAME_TOO_BRIGHT", "Hình từ webcam bị chói. Tránh ngồi ngược sáng rồi thử lại.", 400);
+        using var stored = Fit(image, StoredSide);
+        return (new KycImage(Jpeg(stored ?? image), quality, false, null), quality.Sharpness < settings.MinFrameSharpness);
+    }
+
+    private async Task<byte[]> BufferAsync(Stream source, string label, CancellationToken ct)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -28,7 +48,7 @@ public sealed class KycImageReader(KycSettings settings)
             buffer.Write(chunk, 0, count);
         }
         if (buffer.Length == 0) throw new ApplicationError("IMAGE_REQUIRED", $"Thiếu ảnh {label}.", 400);
-        return Read(buffer.ToArray(), label, card);
+        return buffer.ToArray();
     }
 
     public KycImage Read(byte[] bytes, string label, bool card)

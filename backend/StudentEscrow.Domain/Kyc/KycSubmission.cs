@@ -64,11 +64,16 @@ public sealed class KycSubmission
     public bool QrRead { get; private set; }
     // Comma-separated checks that did not pass cleanly and send the attempt to an Admin, e.g. "manual-entry,edges".
     public string? Flags { get; private set; }
+    // Option A: the challenges in the order asked, e.g. "blink,left,right"; frame-2..4 follow this order.
+    public string? Challenge { get; private set; }
     public bool? LivenessPassed { get; private set; }
+    // Anti-spoofing probability that the face is real (higher = real), despite the column's name.
     public double? SpoofScore { get; private set; }
     public double? MatchScore { get; private set; }
     public double? MatchThreshold { get; private set; }
     public string? ModelVersion { get; private set; }
+    // What the face models measured (JSON, no image or face vector), for the Admin and for calibrating thresholds.
+    public string? FaceReport { get; private set; }
     public DateTimeOffset SubmittedAt { get; private set; }
     public DateTimeOffset? FaceSubmittedAt { get; private set; }
     public DateTimeOffset? ReviewedAt { get; private set; }
@@ -89,12 +94,24 @@ public sealed class KycSubmission
         ReviewedAt = reviewedAt;
     }
 
-    public void SubmitFace(string method, DateTimeOffset at)
+    public void SubmitFace(string method, DateTimeOffset at, string? challenge = null)
     {
         if (Status != KycStatus.Draft) throw new InvalidOperationException("Only a draft takes a face.");
         Method = method;
+        Challenge = challenge;
         FaceSubmittedAt = at;
         Status = KycStatus.Pending;
+    }
+
+    // Scores from the face models (plan 12.5, 12c). Recorded whatever the outcome, so refused attempts stay explainable.
+    public void RecordFaceCheck(bool? livenessPassed, double? spoofScore, double? matchScore, double matchThreshold, string modelVersion, string report)
+    {
+        LivenessPassed = livenessPassed;
+        SpoofScore = spoofScore;
+        MatchScore = matchScore;
+        MatchThreshold = matchThreshold;
+        ModelVersion = modelVersion;
+        FaceReport = report;
     }
 
     public void AddFlag(string flag) =>

@@ -74,6 +74,13 @@ if (kycSettings.EnableMockVerification && !builder.Environment.IsDevelopment())
 {
     throw new InvalidOperationException("Mock KYC is allowed only in Development.");
 }
+var face = kycSettings.Face;
+if (face.MatchRejectBelow is < -1 or > 1 || face.MatchPassAt < face.MatchRejectBelow || face.MatchPassAt > 1
+    || face.LiveRejectBelow is < 0 or > 1 || face.LivePassAt < face.LiveRejectBelow || face.LivePassAt > 1
+    || face.SameSessionAt is < -1 or > 1 || face.FrontalWithin is <= 0 or >= 0.5 || face.TurnAt is <= 0 or >= 0.5 || face.BlinkRatio is <= 0 or >= 1)
+{
+    throw new InvalidOperationException("Invalid Kyc:Face thresholds: each reject value must not exceed its pass value, all within range.");
+}
 builder.Services.AddSingleton(walletSettings);
 builder.Services.AddSingleton(kycSettings);
 builder.Services.AddSingleton<IWalletSignatureVerifier, EthereumSignatureVerifier>();
@@ -83,6 +90,8 @@ builder.Services.AddScoped<IKycRepository, KycRepository>();
 builder.Services.AddScoped<IKycService, KycService>();
 builder.Services.AddSingleton(_ => KycVault.Load(kycSettings, builder.Environment.IsDevelopment()));
 builder.Services.AddSingleton<KycImageReader>();
+// Plan 12.5, 12c: ONNX face models, loaded on first use. Without the files eKYC sends every attempt to an Admin.
+builder.Services.AddSingleton<IFaceAnalyzer>(_ => new FaceAnalyzer(kycSettings.ModelDirectory));
 builder.Services.AddScoped<EkycService>();
 builder.Services.AddHostedService<KycDraftPurger>();
 builder.Services.AddDbContext<StudentEscrowDbContext>(options => options.UseSqlServer(connectionString));

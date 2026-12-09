@@ -1,5 +1,5 @@
 import { api } from "../infrastructure/http/client";
-import type { Deposit, Kyc, KycSubmission, ManualCccd, LinkedWallet, Session, WalletAccount, WalletChallenge, WalletChallengeRequest, WalletLinkRequest } from "../domain/types";
+import type { Deposit, Kyc, KycSubmission, LivenessChallenge, ManualCccd, LinkedWallet, Session, WalletAccount, WalletChallenge, WalletChallengeRequest, WalletLinkRequest } from "../domain/types";
 
 export const getProfile = (token: string, signal?: AbortSignal): Promise<Session["user"]> => api("/users/me", token, "GET", undefined, signal);
 export const getLinkedWallet = (token: string, signal?: AbortSignal): Promise<LinkedWallet> => api("/wallets/me", token, "GET", undefined, signal);
@@ -25,4 +25,12 @@ export function submitSelfie(token: string, selfie: File): Promise<Kyc> {
   const data = new FormData();
   data.append("selfie", selfie);
   return api("/kyc/ekyc/selfie", token, "POST", data);
+}
+// eKYC option A: the server picks and signs the challenges, then takes the frames recorded while they were done.
+export const startLiveness = (token: string): Promise<LivenessChallenge> => api("/kyc/ekyc/liveness", token, "POST");
+export function submitWebcam(token: string, ticket: string, frames: Blob[]): Promise<Kyc> {
+  const data = new FormData();
+  data.append("token", ticket);
+  frames.forEach((frame, index) => data.append("frames", frame, `frame-${index + 1}.jpg`));
+  return api("/kyc/ekyc/webcam", token, "POST", data);
 }

@@ -84,8 +84,16 @@ if ($Seed) {
         Start-Sleep -Seconds 2
     }
 }
+# eKYC face models for the server (plan 12.5, 12c): about 290 MB the first time, then only a checksum check.
+# Not fatal: without the models every eKYC attempt simply waits for an Admin.
+try { & "$PSScriptRoot\fetch-kyc-models.ps1" } catch { Write-Warning "Không tải được mô hình eKYC: $($_.Exception.Message). eKYC sẽ chuyển mọi hồ sơ cho Admin." }
 Open-Window 'StudentEscrow API' $repo "& '$PSScriptRoot\start-backend.ps1' -NoBuild | Tee-Object -FilePath '$apiLog'"
 Wait-Until 'API' 120 { (Invoke-RestMethod -Uri 'http://localhost:5180/api/health/blockchain' -TimeoutSec 2).status -eq 'Ready' }
+# eKYC webcam (plan 12.5): the face model is served locally; download it once if missing.
+if (-not (Test-Path "$repo\frontend\public\mediapipe\face_landmarker.task")) {
+    Push-Location "$repo\frontend"
+    try { Invoke-Checked 'Tải mô hình khuôn mặt' { npm run -s models:face } } finally { Pop-Location }
+}
 Open-Window 'StudentEscrow frontend' "$repo\frontend" 'npm run dev'
 Wait-Until 'Frontend' 60 { Get-Listener 5173 }
 

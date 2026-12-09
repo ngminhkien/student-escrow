@@ -44,6 +44,22 @@ public sealed class KycController(IKycService kyc, EkycService ekyc) : Authentic
         await using var selfie = form.Selfie?.OpenReadStream();
         return Ok(await ekyc.SubmitSelfieAsync(CurrentUserId, selfie, ct));
     }
+
+    // Step 2, option A: the challenges the browser must watch for, signed for the current draft.
+    [HttpPost("ekyc/liveness")]
+    public async Task<ActionResult<LivenessChallenge>> Liveness(CancellationToken ct) =>
+        Ok(await ekyc.StartLivenessAsync(CurrentUserId, ct));
+
+    // Step 2, option A: the frames taken during those challenges, in order.
+    [HttpPost("ekyc/webcam")]
+    [RequestSizeLimit(UploadLimit)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadLimit)]
+    public async Task<ActionResult<KycResponse>> Webcam([FromForm] EkycWebcamForm form, CancellationToken ct)
+    {
+        var streams = (form.Frames ?? []).Select(frame => frame.OpenReadStream()).ToList();
+        try { return Ok(await ekyc.SubmitWebcamAsync(CurrentUserId, form.Token, streams, ct)); }
+        finally { foreach (var stream in streams) await stream.DisposeAsync(); }
+    }
 }
 
 public sealed class EkycDocumentForm
@@ -58,4 +74,10 @@ public sealed class EkycDocumentForm
 public sealed class EkycSelfieForm
 {
     public IFormFile? Selfie { get; init; }
+}
+
+public sealed class EkycWebcamForm
+{
+    public string? Token { get; init; }
+    public List<IFormFile>? Frames { get; init; }
 }

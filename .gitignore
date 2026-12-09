@@ -21,3 +21,4 @@
 /blockchain/cache/
 /blockchain/deployment/local/
 **/.codegraph/
+/frontend/public/mediapipe/

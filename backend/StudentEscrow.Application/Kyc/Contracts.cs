@@ -38,6 +38,12 @@ public sealed class KycSettings
     public double MinBrightness { get; set; } = 50;
     public double MaxBrightness { get; set; } = 215;
     public double MaxEdgeDensity { get; set; } = 0.18;
+    // Webcam frames (option A): a 720p webcam gives 1280 px. Softer than a phone photo, so blur only flags the attempt.
+    public int MinFrameLongSide { get; set; } = 640;
+    public double MinFrameSharpness { get; set; } = 10;
+    // Face models (12c), fetched by scripts/fetch-kyc-models.ps1. Missing files: every attempt waits for an Admin.
+    public string ModelDirectory { get; set; } = "../../.runtime/models";
+    public FaceThresholds Face { get; set; } = new();
 }
 
 public interface IKycRepository

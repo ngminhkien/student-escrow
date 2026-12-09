@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using StudentEscrow.Application.Common;
 
@@ -16,13 +17,13 @@ public sealed class ManualCccdRequest
 }
 
 public sealed record KycAdminRow(Guid Id, string Email, string AccountName, string FullName, DateOnly? DateOfBirth, int? Age,
-    string? CccdLast4, bool QrRead, string? Method, string? Flags, string Status, string? ReasonCode, bool? LivenessPassed,
+    string? CccdLast4, bool QrRead, string? Method, string? Challenge, string? Flags, string Status, string? ReasonCode, bool? LivenessPassed,
     double? SpoofScore, double? MatchScore, double? MatchThreshold, DateTimeOffset SubmittedAt, DateTimeOffset? ReviewedAt);
 
 public sealed record KycReviewEntry(string Decision, string? ReasonCode, string? Note, string? AdminEmail, DateTimeOffset At);
 
 public sealed record KycAdminDetail(KycAdminRow Submission, string? WalletAddress, string? ReviewNote, IReadOnlyList<string> Images,
-    DateTimeOffset? ImagesDeletedAt, IReadOnlyList<KycReviewEntry> Log);
+    DateTimeOffset? ImagesDeletedAt, IReadOnlyList<KycReviewEntry> Log, string? FaceReport = null, string? ModelVersion = null);
 
 public sealed class KycDecisionRequest
 {
@@ -109,6 +110,10 @@ public static class EkycRules
     {
         "UNDERAGE" => "Chưa đủ 18 tuổi",
         "ADMIN_REJECTED" => "Admin từ chối",
+        FaceRules.SpoofSuspected => "Khuôn mặt trước webcam có dấu hiệu là ảnh in hoặc màn hình",
+        FaceRules.FaceMismatch => "Khuôn mặt không khớp ảnh trên CCCD",
+        FaceRules.FaceChanged => "Khuôn mặt thay đổi giữa các khung hình",
+        FaceRules.LivenessFailed => "Không thấy đủ các thử thách webcam",
         "MOCK_DOCUMENT_FAILED" => "Giấy tờ mẫu không đạt",
         "MOCK_SELFIE_FAILED" => "Ảnh mẫu không đạt",
         null => "",
@@ -126,5 +131,57 @@ public static class EkycRules
         foreach (var id in new[] { "Asia/Ho_Chi_Minh", "SE Asia Standard Time" })
             if (TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone)) return zone;
         return TimeZoneInfo.CreateCustomTimeZone("ICT", TimeSpan.FromHours(7), "ICT", "ICT");
+    }
+}
+
+// Plan 12.5 option A. The server picks the order of the challenges and signs it, so the browser cannot choose an easier
+// script or reuse an old recording: the ticket names the draft it was issued for and expires.
+public sealed record LivenessChallenge(string Token, IReadOnlyList<string> Actions, DateTimeOffset ExpiresAt);
+
+public sealed record LivenessTicket(Guid SubmissionId, Guid UserId, IReadOnlyList<string> Actions, DateTimeOffset IssuedAt);
+
+public static class LivenessRules
+{
+    public const string Left = "left", Right = "right", Blink = "blink";
+    public static readonly IReadOnlyList<string> AllActions = [Left, Right, Blink];
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(3);
+    // Three challenges with a hold on each cannot be done faster than this by a person.
+    public static readonly TimeSpan MinDuration = TimeSpan.FromSeconds(3);
+    // frame-1: looking straight before; frame-2..4: one per challenge, in the ticket's order; frame-5: looking straight after.
+    public const int FrameCount = 5;
+
+    public static bool IsFrontal(int index) => index == 0 || index == FrameCount - 1;
+
+    public static string[] Shuffle() => AllActions.OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue)).ToArray();
+
+    public static string Encode(LivenessTicket ticket, byte[] key)
+    {
+        var payload = Encoding.UTF8.GetBytes($"v1|{ticket.SubmissionId:N}|{ticket.UserId:N}|{string.Join(',', ticket.Actions)}|{ticket.IssuedAt.ToUnixTimeMilliseconds()}");
+        return $"{Base64Url(payload)}.{Base64Url(HMACSHA256.HashData(key, payload))}";
+    }
+
+    // Null for anything not signed with this key or not in the expected shape.
+    public static LivenessTicket? Decode(string? token, byte[] key)
+    {
+        var parts = token?.Split('.');
+        if (parts is not { Length: 2 }) return null;
+        byte[] payload, signature;
+        try { (payload, signature) = (FromBase64Url(parts[0]), FromBase64Url(parts[1])); }
+        catch (FormatException) { return null; }
+        if (!CryptographicOperations.FixedTimeEquals(signature, HMACSHA256.HashData(key, payload))) return null;
+        var fields = Encoding.UTF8.GetString(payload).Split('|');
+        if (fields.Length != 5 || fields[0] != "v1" || !Guid.TryParseExact(fields[1], "N", out var submission)
+            || !Guid.TryParseExact(fields[2], "N", out var user) || !long.TryParse(fields[4], out var issued)) return null;
+        var actions = fields[3].Split(',');
+        if (actions.Length != AllActions.Count || actions.Distinct().Count() != actions.Length || !actions.All(AllActions.Contains)) return null;
+        return new LivenessTicket(submission, user, actions, DateTimeOffset.FromUnixTimeMilliseconds(issued));
+    }
+
+    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static byte[] FromBase64Url(string text)
+    {
+        var padded = text.Replace('-', '+').Replace('_', '/');
+        return Convert.FromBase64String(padded + new string('=', (4 - padded.Length % 4) % 4));
     }
 }

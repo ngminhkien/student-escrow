@@ -25,11 +25,13 @@ export type Kyc = { status: string; isMock: boolean; reasonCode: string | null; 
   method?: string | null; fullName?: string | null; dateOfBirth?: string | null; cccdLast4?: string | null; qrRead?: boolean;
   flags?: string | null; reasonLabel?: string | null; reviewNote?: string | null; submittedAt?: string | null; reviewedAt?: string | null };
 export type ManualCccd = { number: string; fullName: string; dateOfBirth: string };
+export type LivenessChallenge = { token: string; actions: ("left" | "right" | "blink")[]; expiresAt: string };
 export type KycAdminRow = { id: string; email: string; accountName: string; fullName: string; dateOfBirth: string | null; age: number | null;
-  cccdLast4: string | null; qrRead: boolean; method: string | null; flags: string | null; status: string; reasonCode: string | null;
+  cccdLast4: string | null; qrRead: boolean; method: string | null; challenge: string | null; flags: string | null; status: string; reasonCode: string | null;
   livenessPassed: boolean | null; spoofScore: number | null; matchScore: number | null; matchThreshold: number | null; submittedAt: string; reviewedAt: string | null };
 export type KycReviewEntry = { decision: string; reasonCode: string | null; note: string | null; adminEmail: string | null; at: string };
-export type KycAdminDetail = { submission: KycAdminRow; walletAddress: string | null; reviewNote: string | null; images: string[]; imagesDeletedAt: string | null; log: KycReviewEntry[] };
+export type KycAdminDetail = { submission: KycAdminRow; walletAddress: string | null; reviewNote: string | null; images: string[]; imagesDeletedAt: string | null; log: KycReviewEntry[];
+  faceReport?: string | null; modelVersion?: string | null };
 export type NetworkStatus = {
   status: string; deploymentId?: string; chainId?: string; contractAddress?: string;
   deploymentBlock?: number; deploymentBlockHash?: string; lastIndexedBlock?: number; checkedAt?: string;

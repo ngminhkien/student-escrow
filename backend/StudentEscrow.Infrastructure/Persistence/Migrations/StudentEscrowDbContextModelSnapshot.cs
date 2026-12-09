@@ -203,12 +203,20 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                         .HasColumnType("nchar(4)")
                         .IsFixedLength();
 
+                    b.Property<string>("Challenge")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date");
 
                     b.Property<string>("DocumentReference")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("FaceReport")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
 
                     b.Property<DateTimeOffset?>("FaceSubmittedAt")
                         .HasColumnType("datetimeoffset");

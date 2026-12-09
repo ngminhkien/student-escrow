@@ -64,7 +64,9 @@ public sealed class StudentEscrowDbContext(DbContextOptions<StudentEscrowDbConte
         kyc.Property(entity => entity.CccdLast4).HasMaxLength(4).IsFixedLength();
         kyc.Property(entity => entity.CccdHmac).HasMaxLength(32);
         kyc.Property(entity => entity.Flags).HasMaxLength(200);
+        kyc.Property(entity => entity.Challenge).HasMaxLength(32);
         kyc.Property(entity => entity.ModelVersion).HasMaxLength(100);
+        kyc.Property(entity => entity.FaceReport).HasMaxLength(4000);
         kyc.Property(entity => entity.ReviewNote).HasMaxLength(500);
         kyc.Property(entity => entity.RowVersion).IsRowVersion();
         // One open attempt per user; rejected attempts stay as history.

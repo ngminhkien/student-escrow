@@ -5,6 +5,7 @@ import { ApiError } from "../../infrastructure/http/errors";
 import { errorMessage } from "../../infrastructure/wallet/transactions";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Icon } from "../../shared/ui/Icon";
+import WebcamCheck from "./WebcamCheck";
 import type { Kyc, ManualCccd, RunAction } from "../../domain/types";
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
@@ -12,7 +13,16 @@ const ACCEPT = "image/jpeg,image/png,image/webp";
 export const KYC_FLAGS: Record<string, string> = {
   "manual-entry": "Nhập tay vì không đọc được QR",
   "name-mismatch": "Tên trên CCCD khác tên tài khoản",
-  edges: "Ảnh có thể bị cắt mất góc thẻ"
+  edges: "Ảnh có thể bị cắt mất góc thẻ",
+  "blurry-frames": "Có khung hình webcam bị mờ",
+  "card-face-missing": "Không tìm thấy khuôn mặt trên ảnh CCCD",
+  "selfie-face-missing": "Không tìm thấy khuôn mặt trong ảnh chân dung",
+  "selfie-several-faces": "Ảnh chân dung có nhiều người",
+  "match-low": "Khuôn mặt chưa khớp rõ với ảnh trên CCCD",
+  "live-low": "Chưa chắc là người thật trước camera",
+  "live-unknown": "Không đo được điểm người thật",
+  "models-missing": "Máy chủ chưa cài mô hình khuôn mặt",
+  "face-check-error": "Lỗi khi chạy mô hình khuôn mặt"
 };
 export const flagLabels = (flags?: string | null) => (flags ?? "").split(",").filter(Boolean).map(flag => KYC_FLAGS[flag] ?? flag);
 
@@ -43,6 +53,9 @@ export default function EkycPage({ token, busy, run, onClose, onChange }: { toke
   const [selfie, setSelfie] = useState<File | null>(null);
   const [manual, setManual] = useState(false);
   const [retake, setRetake] = useState(false);
+  // Option A (webcam challenges) first; option B (uploaded selfie) when the camera cannot be used or the user prefers it.
+  const [upload, setUpload] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -123,19 +136,28 @@ export default function EkycPage({ token, busy, run, onClose, onChange }: { toke
         {status === "DRAFT" && <button type="button" className="secondary" onClick={() => setRetake(false)}>Huỷ</button>}</div>
     </form>}
 
-    {status === "DRAFT" && !retake && <form className="ekyc-form" onSubmit={sendSelfie}>
+    {status === "DRAFT" && !retake && !upload && <section className="ekyc-form" aria-labelledby="ekyc-webcam-title">
+      <h3 id="ekyc-webcam-title">Bước 2: Kiểm tra khuôn mặt bằng webcam</h3>
+      <p className="muted">Ngồi nơi đủ sáng, bỏ kính râm và khẩu trang, đưa mặt vào khung. Bấm Bắt đầu rồi làm lần lượt 3 thử thách hiện trên màn hình: quay trái, quay phải, chớp mắt (thứ tự ngẫu nhiên). Hệ thống giữ 5 khung hình.</p>
+      <WebcamCheck token={token} busy={busy} run={run} onDone={update} onFallback={reason => { setUpload(true); setFallbackReason(reason); setError(""); }} />
+      <div className="row"><button type="button" className="secondary" disabled={busy} onClick={() => { setRetake(true); setError(""); }}>Chụp lại CCCD</button></div>
+    </section>}
+
+    {status === "DRAFT" && !retake && upload && <form className="ekyc-form" onSubmit={sendSelfie}>
       <h3>Bước 2: Ảnh chân dung</h3>
+      {fallbackReason && <p className="banner" role="status">{fallbackReason}</p>}
       <p className="muted">Chụp thẳng mặt, đủ sáng, không đeo kính râm hay khẩu trang. Ảnh tải lên không được tự duyệt: Admin sẽ so với ảnh trên CCCD.</p>
       <label>Ảnh chân dung<input type="file" name="selfie" accept={ACCEPT} capture="user" required onChange={event => setSelfie(event.target.files?.[0] ?? null)} /><Preview file={selfie} alt="Xem trước ảnh chân dung" /></label>
       {error && <p className="banner" role="alert">{error}</p>}
       <div className="row"><button disabled={busy || !selfie}>Gửi ảnh chân dung</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => { setUpload(false); setFallbackReason(""); setError(""); }}>Dùng webcam</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => { setRetake(true); setError(""); }}>Chụp lại CCCD</button></div>
     </form>}
 
     {status === "PENDING" && <p role="status">Hồ sơ đang chờ Admin duyệt. Bạn vẫn dùng được các chức năng không cần xác minh.</p>}
     {status === "VERIFIED" && <p role="status">Danh tính đã được xác minh. Để tạo và ký quỹ đơn, Admin còn cần xác minh ví của bạn trên chain.</p>}
 
-    <p className="muted ekyc-privacy">Ảnh được mã hoá và xoá ngay khi có kết quả. Hệ thống chỉ giữ họ tên, ngày sinh và 4 số cuối CCCD; không lưu đặc trưng khuôn mặt. Bản demo: các bước kiểm tra chưa được chứng nhận.</p>
+    <p className="muted ekyc-privacy">Trình duyệt chỉ hướng dẫn các thử thách; 5 khung hình được gửi lên máy chủ, nơi các mô hình chạy ngay trên máy (không gửi ra Internet) kiểm tra lại thử thách, chống ảnh giả và so khuôn mặt với ảnh trên CCCD. Đạt rõ ràng thì được xác minh ngay; lưng chừng thì chờ Admin. Ảnh được mã hoá và xoá ngay khi có kết quả. Hệ thống chỉ giữ họ tên, ngày sinh và 4 số cuối CCCD; không lưu đặc trưng khuôn mặt. Bản demo: các bước kiểm tra chưa được chứng nhận.</p>
     <div className="row"><button type="button" className="secondary" onClick={onClose}>{status === "NOT_SUBMITTED" || status === "DRAFT" ? "Để sau" : "Đóng"}</button></div>
   </section>;
 }

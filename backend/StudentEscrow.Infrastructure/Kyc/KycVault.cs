@@ -27,6 +27,9 @@ public sealed class KycVault
 
     public byte[] Hmac(string cccdNumber) => HMACSHA256.HashData(hmacKey, Encoding.ASCII.GetBytes(cccdNumber));
 
+    // Signs webcam challenge tickets. Derived from the HMAC key so no third key file is needed, and kept apart from CCCD hashes.
+    public byte[] LivenessKey => HMACSHA256.HashData(hmacKey, "kyc-liveness-ticket-v1"u8);
+
     public static bool IsImageName(string name) => name is "front" or "back" or "selfie"
         || (name.StartsWith("frame-", StringComparison.Ordinal) && int.TryParse(name[6..], out var n) && n is >= 1 and <= 8);
 

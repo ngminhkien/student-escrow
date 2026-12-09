@@ -67,6 +67,9 @@ test("sign-up opens eKYC: unreadable QR asks for typed details, then the selfie 
   await expect(page.getByText("•••• •••• 0001", { exact: true })).toBeVisible();
   expect(posts[1].body).toContain('name="front"');
   expect(posts[1].body).toContain("001099000001");
+  // Option A comes first; this browser has no camera, so it offers the upload instead.
+  await expect(page.getByRole("heading", { name: "Bước 2: Kiểm tra khuôn mặt bằng webcam" })).toBeVisible();
+  await page.getByRole("button", { name: "Tải ảnh chân dung lên thay thế", exact: true }).click();
   await expect(page.getByText("Ảnh tải lên không được tự duyệt", { exact: false })).toBeVisible();
   await page.getByLabel("Ảnh chân dung").setInputFiles(photo("selfie.jpg"));
   await page.getByRole("button", { name: "Gửi ảnh chân dung", exact: true }).click();
@@ -148,4 +151,68 @@ test("the Admin sees the pending attempt with its images and must give a reason 
   await expect.poll(() => decisions.length).toBe(1);
   expect(decisions[0]).toEqual({ approve: false, note: "Ảnh chân dung bị lóa" });
   await expect(queue.getByText("Không có hồ sơ.", { exact: true })).toBeVisible();
+});
+
+test("the Admin sees webcam frames labelled by the challenge order", async ({ page }) => {
+  const row = { id: "k2", email: "cam@example.test", accountName: "Lê Thị Cam", fullName: "Lê Thị Cam", dateOfBirth: "2001-05-02", age: 25, cccdLast4: "0002", qrRead: true, method: "Webcam", challenge: "blink,left,right", flags: "blurry-frames", status: "PENDING", reasonCode: null, livenessPassed: null, spoofScore: null, matchScore: null, matchThreshold: null, submittedAt: "2026-12-08T03:00:00Z", reviewedAt: null };
+  const frames = ["back", "frame-1", "frame-2", "frame-3", "frame-4", "frame-5", "front"];
+  await page.addInitScript(() => {
+    sessionStorage.setItem("escrow.session", JSON.stringify({ accessToken: "admin", expiresAt: "2099-01-01T00:00:00Z", user: { id: "a", fullName: "Admin", email: "viego.hvnh@gmail.com" } }));
+  });
+  await rpc(page);
+  await page.route("**/api/**", route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.includes("/admin/kyc/k2/images/")) return route.fulfill({ body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" });
+    if (path.endsWith("/admin/kyc/k2")) return route.fulfill({ json: { submission: row, walletAddress: null, reviewNote: null, images: frames, imagesDeletedAt: null, log: [] } });
+    if (path.endsWith("/admin/kyc")) return route.fulfill({ json: url.searchParams.get("status") === "PENDING" ? [row] : [] });
+    return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
+      : path.endsWith("/wallets/me") ? { linked: true, address: "0x1111111111111111111111111111111111111111", chainId: 31337, custodial: true }
+      : path.endsWith("/admin/accounts") ? { accounts: [], ledgerTotalWei: "0", ledgerTotalVnd: "0", treasuryWei: "0", contractWei: "0" }
+      : path.endsWith("/wallets/account") ? { balanceWei: "0", lockedWei: "0" }
+      : [] });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quản trị", exact: true }).click();
+  const queue = page.getByRole("region", { name: "Hồ sơ eKYC" });
+  await queue.getByRole("button", { name: /Lê Thị Cam/ }).click();
+  await expect(queue.getByText("Webcam có thử thách (phương án A)", { exact: true })).toBeVisible();
+  await expect(queue.getByText("chớp mắt → quay trái → quay phải", { exact: true })).toBeVisible();
+  await expect(queue.getByText("Có khung hình webcam bị mờ", { exact: true })).toBeVisible();
+  for (const label of ["Webcam 1: nhìn thẳng (đầu)", "Webcam 2: chớp mắt", "Webcam 3: quay trái", "Webcam 4: quay phải", "Webcam 5: nhìn thẳng (cuối)"])
+    await expect(queue.getByRole("img", { name: label })).toBeVisible();
+});
+
+test("the Admin sees what the server's face models measured on each frame", async ({ page }) => {
+  const row = { id: "k3", email: "mai@example.test", accountName: "Trần Mai", fullName: "Trần Mai", dateOfBirth: "2000-01-01", age: 26, cccdLast4: "0003", qrRead: true, method: "Webcam", challenge: "left,blink,right", flags: "match-low", status: "PENDING", reasonCode: null, livenessPassed: true, spoofScore: 0.96, matchScore: 0.33, matchThreshold: 0.45, submittedAt: "2026-12-09T03:00:00Z", reviewedAt: null };
+  const faceReport = JSON.stringify({ model: "scrfd-10g+arcface-w600k-r50+2d106+minifasnet-v2-v1se", card: { faces: 1 },
+    frames: [{ faces: 1, yaw: 0.51, eye: 0.36, live: 0.95 }, { faces: 1, yaw: 0.81, eye: null, live: null }, { faces: 1, yaw: 0.5, eye: 0.11, live: null }, { faces: 1, yaw: 0.2, eye: null, live: null }, { faces: 1, yaw: 0.49, eye: 0.35, live: 0.97 }],
+    problems: [], same: { "frame-5": 0.82, "frame-3": 0.78 }, live: 0.96, match: 0.33,
+    thresholds: { matchPassAt: 0.45, matchRejectBelow: 0.2, livePassAt: 0.7, liveRejectBelow: 0.3 } });
+  await page.addInitScript(() => {
+    sessionStorage.setItem("escrow.session", JSON.stringify({ accessToken: "admin", expiresAt: "2099-01-01T00:00:00Z", user: { id: "a", fullName: "Admin", email: "viego.hvnh@gmail.com" } }));
+  });
+  await rpc(page);
+  await page.route("**/api/**", route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.includes("/admin/kyc/k3/images/")) return route.fulfill({ body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" });
+    if (path.endsWith("/admin/kyc/k3")) return route.fulfill({ json: { submission: row, walletAddress: null, reviewNote: null, images: ["front"], imagesDeletedAt: null, log: [], faceReport, modelVersion: "x" } });
+    if (path.endsWith("/admin/kyc")) return route.fulfill({ json: url.searchParams.get("status") === "PENDING" ? [row] : [] });
+    return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
+      : path.endsWith("/wallets/me") ? { linked: true, address: "0x1111111111111111111111111111111111111111", chainId: 31337, custodial: true }
+      : path.endsWith("/admin/accounts") ? { accounts: [], ledgerTotalWei: "0", ledgerTotalVnd: "0", treasuryWei: "0", contractWei: "0" }
+      : path.endsWith("/wallets/account") ? { balanceWei: "0", lockedWei: "0" }
+      : [] });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quản trị", exact: true }).click();
+  const queue = page.getByRole("region", { name: "Hồ sơ eKYC" });
+  await queue.getByRole("button", { name: /Trần Mai/ }).click();
+  await expect(queue.getByText("0.330 (ngưỡng 0.450)", { exact: true })).toBeVisible();
+  await expect(queue.getByText("Khuôn mặt chưa khớp rõ với ảnh trên CCCD", { exact: true })).toBeVisible();
+  const table = queue.getByRole("table");
+  await expect(table.getByRole("row", { name: /Webcam 3: chớp mắt/ })).toContainText("0.110");
+  await expect(table.getByRole("row", { name: /Webcam 3: chớp mắt/ })).toContainText("0.780");
+  await expect(table.getByRole("row", { name: /Webcam 2: quay trái/ })).toContainText("0.810");
 });

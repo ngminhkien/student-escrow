@@ -10,9 +10,10 @@
     "preview": "vite preview",
     "test": "playwright test --config playwright.unit.config.ts",
     "test:ui": "playwright test --config playwright.ui.config.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "models:face": "node scripts/fetch-face-model.mjs"
   },
-  "dependencies": { "ethers": "6.17.0", "react": "19.3.0", "react-dom": "19.3.0" },
+  "dependencies": { "@mediapipe/tasks-vision": "1.2.3", "ethers": "6.17.0", "react": "19.3.0", "react-dom": "19.3.0" },
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "@types/node": "22.20.5",

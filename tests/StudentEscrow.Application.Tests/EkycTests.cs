@@ -116,6 +116,33 @@ public sealed class EkycRulesTests
         Assert.Equal("KYC_NOTE_INVALID", Assert.Throws<ApplicationError>(() => EkycRules.ValidNote("abc", false)).Code);
         Assert.Null(EkycRules.ValidNote(null, false));
     }
+
+    [Fact]
+    public void ALivenessTicketRoundTripsAndAnyChangeBreaksIt()
+    {
+        var key = Enumerable.Repeat((byte)9, 32).ToArray();
+        var ticket = new LivenessTicket(Guid.NewGuid(), Guid.NewGuid(), ["blink", "left", "right"], DateTimeOffset.FromUnixTimeMilliseconds(1_765_000_000_000));
+        var token = LivenessRules.Encode(ticket, key);
+        var back = LivenessRules.Decode(token, key)!;
+        Assert.Equal((ticket.SubmissionId, ticket.UserId, ticket.IssuedAt), (back.SubmissionId, back.UserId, back.IssuedAt));
+        Assert.Equal(ticket.Actions, back.Actions);
+
+        Assert.Null(LivenessRules.Decode(token, Enumerable.Repeat((byte)8, 32).ToArray()));
+        var payload = token.Split('.')[0];
+        var easier = LivenessRules.Encode(ticket with { Actions = ["left", "left", "left"] }, Enumerable.Repeat((byte)8, 32).ToArray());
+        Assert.Null(LivenessRules.Decode($"{easier.Split('.')[0]}.{token.Split('.')[1]}", key));
+        Assert.Null(LivenessRules.Decode(payload, key));
+        Assert.Null(LivenessRules.Decode("not.base64!", key));
+        Assert.Null(LivenessRules.Decode(null, key));
+    }
+
+    [Fact]
+    public void TheChallengesAreEachActionOnceInSomeOrder()
+    {
+        var orders = Enumerable.Range(0, 60).Select(_ => LivenessRules.Shuffle()).ToList();
+        Assert.All(orders, order => Assert.Equal(LivenessRules.AllActions.Order(), order.Order()));
+        Assert.True(orders.Select(order => string.Join(',', order)).Distinct().Count() > 1);
+    }
 }
 
 public sealed class KycVaultTests : IDisposable
@@ -187,6 +214,21 @@ public sealed class KycImageReaderTests
         Assert.Equal("IMAGE_TOO_SMALL", Assert.Throws<ApplicationError>(() => reader.Read(CccdImages.Flat(128, 600, 400), "mặt sau", true)).Code);
         Assert.Equal("IMAGE_UNREADABLE", Assert.Throws<ApplicationError>(() => reader.Read("not an image"u8.ToArray(), "mặt sau", true)).Code);
     }
+
+    private Task<(KycImage Image, bool Blurry)> Frame(byte[] bytes, bool frontal) => reader.ReadFrameAsync(new MemoryStream(bytes), "khung hình", frontal, default);
+
+    [Fact]
+    public async Task WebcamFramesAreCheckedForLightOnlyWhenLookingStraightAndBlurOnlyFlags()
+    {
+        var (sharp, sharpBlurry) = await Frame(CccdImages.Card(null, 3), true);
+        Assert.False(sharpBlurry);
+        Assert.NotNull(KycImageReader.Decode(sharp.Jpeg));
+        Assert.Equal("FRAME_TOO_DARK", (await Assert.ThrowsAsync<ApplicationError>(() => Frame(CccdImages.Flat(20, 1280, 720), true))).Code);
+        Assert.Equal("FRAME_TOO_BRIGHT", (await Assert.ThrowsAsync<ApplicationError>(() => Frame(CccdImages.Flat(250, 1280, 720), true))).Code);
+        // A turned head can be dim or smeared; the frames that matter for 12c are the straight ones.
+        Assert.True((await Frame(CccdImages.Flat(20, 1280, 720), false)).Blurry);
+        Assert.Equal("FRAME_TOO_SMALL", (await Assert.ThrowsAsync<ApplicationError>(() => Frame(CccdImages.Flat(128, 600, 400), false))).Code);
+    }
 }
 
 [Collection("Sql")]
@@ -202,8 +244,9 @@ public sealed class EkycSqlTests : IDisposable
     private static StudentEscrowDbContext Database() => new(new DbContextOptionsBuilder<StudentEscrowDbContext>()
         .UseSqlServer(Environment.GetEnvironmentVariable("STUDENT_ESCROW_SQL_TEST_CONNECTION")).Options);
 
-    private EkycService Service(StudentEscrowDbContext db, TimeProvider? clock = null) => new(db, vault, new KycImageReader(settings),
-        new KycService(new KycRepository(db), new WalletRepository(db), settings, clock ?? TimeProvider.System), clock ?? TimeProvider.System);
+    private EkycService Service(StudentEscrowDbContext db, TimeProvider? clock = null, IFaceAnalyzer? faces = null) => new(db, vault, new KycImageReader(settings),
+        new KycService(new KycRepository(db), new WalletRepository(db), settings, clock ?? TimeProvider.System), clock ?? TimeProvider.System,
+        faces ?? new ScriptedFaces(null), settings, Microsoft.Extensions.Logging.Abstractions.NullLogger<EkycService>.Instance);
 
     // Each test uses its own card numbers: the SQL database is shared and keeps rows between runs.
     private static string Number() => "0" + Random.Shared.NextInt64(10_000_000_000, 99_999_999_999).ToString();
@@ -223,10 +266,10 @@ public sealed class EkycSqlTests : IDisposable
         return await Service(db).SubmitDocumentAsync(user, new MemoryStream(CccdImages.Card(qr)), new MemoryStream(CccdImages.Card(null, 2)), manual, default);
     }
 
-    private async Task<KycResponse> SelfieAsync(Guid user)
+    private async Task<KycResponse> SelfieAsync(Guid user, IFaceAnalyzer? faces = null)
     {
         await using var db = Database();
-        return await Service(db).SubmitSelfieAsync(user, new MemoryStream(CccdImages.Selfie()), default);
+        return await Service(db, faces: faces).SubmitSelfieAsync(user, new MemoryStream(CccdImages.Selfie()), default);
     }
 
     private static async Task<KycSubmission> CurrentAsync(Guid user)
@@ -348,6 +391,167 @@ public sealed class EkycSqlTests : IDisposable
         Assert.Equal("KYC_ALREADY_VERIFIED", (await Assert.ThrowsAsync<ApplicationError>(() => DocumentAsync(user, CccdImages.Qr(number)))).Code);
     }
 
+    private static List<Stream> Frames(int count = LivenessRules.FrameCount) =>
+        Enumerable.Range(0, count).Select(i => (Stream)new MemoryStream(CccdImages.Card(null, 10 + i))).ToList();
+
+    private async Task<KycResponse> WebcamAsync(Guid user, string? token, TimeSpan after, List<Stream>? frames = null, IFaceAnalyzer? faces = null)
+    {
+        await using var db = Database();
+        return await Service(db, new ShiftedClock(after), faces).SubmitWebcamAsync(user, token, frames ?? Frames(), default);
+    }
+
+    private async Task<LivenessChallenge> LivenessAsync(Guid user)
+    {
+        await using var db = Database();
+        return await Service(db).StartLivenessAsync(user, default);
+    }
+
+    [Fact]
+    public async Task WebcamChallengesSendFiveLabelledFramesToTheAdminQueue()
+    {
+        var user = await UserAsync();
+        Assert.Equal("KYC_DOCUMENT_REQUIRED", (await Assert.ThrowsAsync<ApplicationError>(() => LivenessAsync(user))).Code);
+        await DocumentAsync(user, CccdImages.Qr(Number()));
+        var challenge = await LivenessAsync(user);
+        Assert.Equal(LivenessRules.AllActions.Order(), challenge.Actions.Order());
+
+        var pending = await WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(10));
+        Assert.Equal((KycStatus.Pending, KycMethod.Webcam), (pending.Status, pending.Method));
+        var row = await CurrentAsync(user);
+        Assert.Equal(string.Join(',', challenge.Actions), row.Challenge);
+        Assert.Equal(["back", "frame-1", "frame-2", "frame-3", "frame-4", "frame-5", "front"], vault.List(row.Id));
+        await using var db = Database();
+        var queued = Assert.Single(await Service(db).QueueAsync(KycStatus.Pending, default), item => item.Id == row.Id);
+        Assert.Equal((KycMethod.Webcam, row.Challenge), (queued.Method, queued.Challenge));
+        // The ticket is spent: the draft it named is no longer a draft.
+        Assert.Equal("KYC_DOCUMENT_REQUIRED", (await Assert.ThrowsAsync<ApplicationError>(() => WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(20)))).Code);
+    }
+
+    [Fact]
+    public async Task AWebcamTicketOnlyWorksForItsDraftInsideItsTimeWithAllFrames()
+    {
+        var (user, other) = (await UserAsync(), await UserAsync());
+        await DocumentAsync(user, CccdImages.Qr(Number()));
+        await DocumentAsync(other, CccdImages.Qr(Number()));
+        var token = (await LivenessAsync(user)).Token;
+
+        async Task<string> Code(Guid who, string? ticket, TimeSpan after, List<Stream>? frames = null) =>
+            (await Assert.ThrowsAsync<ApplicationError>(() => WebcamAsync(who, ticket, after, frames))).Code;
+        Assert.Equal("LIVENESS_INVALID", await Code(other, token, TimeSpan.FromSeconds(10)));
+        Assert.Equal("LIVENESS_INVALID", await Code(user, "forged.ticket", TimeSpan.FromSeconds(10)));
+        Assert.Equal("LIVENESS_TOO_FAST", await Code(user, token, TimeSpan.Zero));
+        Assert.Equal("LIVENESS_EXPIRED", await Code(user, token, TimeSpan.FromMinutes(4)));
+        Assert.Equal("FRAMES_INVALID", await Code(user, token, TimeSpan.FromSeconds(10), Frames(3)));
+
+        // A new CCCD upload makes a new draft, so a ticket for the old one stops working.
+        await DocumentAsync(user, CccdImages.Qr(Number()));
+        Assert.Equal("LIVENESS_INVALID", await Code(user, token, TimeSpan.FromSeconds(10)));
+        Assert.Equal(KycStatus.Draft, (await CurrentAsync(user)).Status);
+    }
+
+    [Fact]
+    public async Task BlurryWebcamFramesAreFlaggedNotRefused()
+    {
+        var user = await UserAsync();
+        await DocumentAsync(user, CccdImages.Qr(Number()));
+        var token = (await LivenessAsync(user)).Token;
+        var frames = Frames();
+        frames[2] = new MemoryStream(CccdImages.Flat(128, 1280, 720));
+        Assert.Equal(KycStatus.Pending, (await WebcamAsync(user, token, TimeSpan.FromSeconds(10), frames)).Status);
+        // The models are not installed in this test, which is flagged too.
+        Assert.Equal("blurry-frames,models-missing", (await CurrentAsync(user)).Flags);
+    }
+
+    // Card first, then one reading per frame in order (or the selfie): the order EkycService reads them.
+    private static ScriptedFaces Script(params FaceReading[] readings) => new(readings);
+
+    private async Task<(Guid User, LivenessChallenge Challenge)> ReadyForWebcamAsync()
+    {
+        var user = await UserAsync();
+        await DocumentAsync(user, CccdImages.Qr(Number()));
+        return (user, await LivenessAsync(user));
+    }
+
+    [Fact]
+    public async Task ACleanWebcamPassIsApprovedWithoutAnAdminAndKeepsNoImage()
+    {
+        var (user, challenge) = await ReadyForWebcamAsync();
+        var result = await WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(10), faces: Script(FaceSamples.Webcam(challenge.Actions, match: 0.62, live: 0.97)));
+        Assert.Equal(KycStatus.Verified, result.Status);
+        var row = await CurrentAsync(user);
+        Assert.Equal((true, 0.97, FaceRules.ModelVersion), (row.LivenessPassed, Math.Round(row.SpoofScore!.Value, 2), row.ModelVersion));
+        Assert.Equal(0.62, row.MatchScore!.Value, 3);
+        Assert.Null(row.ReviewedByUserId);
+        Assert.NotNull(row.FaceReport);
+        Assert.NotNull(row.ImagesDeletedAt);
+        Assert.Empty(vault.List(row.Id));
+        await using var db = Database();
+        var log = Assert.Single(await db.KycReviewLogs.Where(entry => entry.SubmissionId == row.Id).ToListAsync());
+        Assert.Equal((KycStatus.Verified, "AUTO_VERIFIED", (Guid?)null), (log.Decision, log.ReasonCode, log.AdminUserId));
+    }
+
+    [Fact]
+    public async Task APhotoInFrontOfTheWebcamIsRefusedAndTheUserMayStartAgain()
+    {
+        var (user, challenge) = await ReadyForWebcamAsync();
+        var result = await WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(10), faces: Script(FaceSamples.Webcam(challenge.Actions, match: 0.62, live: 0.05)));
+        Assert.Equal((KycStatus.Rejected, FaceRules.SpoofSuspected), (result.Status, result.ReasonCode));
+        Assert.Equal("Khuôn mặt trước webcam có dấu hiệu là ảnh in hoặc màn hình", result.ReasonLabel);
+        Assert.Empty(vault.List((await CurrentAsync(user)).Id));
+        Assert.Equal(KycStatus.Draft, (await DocumentAsync(user, CccdImages.Qr(Number()))).Status);
+    }
+
+    [Fact]
+    public async Task ChallengesTheServerCannotSeeKeepTheDraftForAnotherTry()
+    {
+        var (user, challenge) = await ReadyForWebcamAsync();
+        var draft = await CurrentAsync(user);
+        var readings = FaceSamples.Webcam(challenge.Actions, match: 0.62, live: 0.97);
+        readings[1 + challenge.Actions.ToList().IndexOf(LivenessRules.Left) + 1] = new FaceReading(1, 0.5, 0.35);
+        var error = await Assert.ThrowsAsync<ApplicationError>(() => WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(10), faces: Script(readings)));
+        Assert.Equal("LIVENESS_NOT_PASSED", error.Code);
+        Assert.Equal((draft.Id, KycStatus.Draft), ((await CurrentAsync(user)).Id, (await CurrentAsync(user)).Status));
+        Assert.Equal(["back", "front"], vault.List(draft.Id));
+        var again = await LivenessAsync(user);
+        Assert.Equal(KycStatus.Verified, (await WebcamAsync(user, again.Token, TimeSpan.FromSeconds(10), faces: Script(FaceSamples.Webcam(again.Actions, match: 0.62, live: 0.97)))).Status);
+    }
+
+    [Fact]
+    public async Task AnUncertainMatchWaitsForTheAdminWithItsScoresAndFrames()
+    {
+        var (user, challenge) = await ReadyForWebcamAsync();
+        var result = await WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(10), faces: Script(FaceSamples.Webcam(challenge.Actions, match: 0.33, live: 0.97)));
+        Assert.Equal(KycStatus.Pending, result.Status);
+        var row = await CurrentAsync(user);
+        Assert.Equal("match-low", row.Flags);
+        Assert.Equal(7, vault.List(row.Id).Count);
+        await using var db = Database();
+        var detail = await Service(db).DetailAsync(row.Id, default);
+        Assert.Contains("\"match\":0.33", detail.FaceReport);
+    }
+
+    [Fact]
+    public async Task AnUploadedSelfieGetsScoresButIsNeverApprovedByTheModels()
+    {
+        var user = await UserAsync();
+        await DocumentAsync(user, CccdImages.Qr(Number()));
+        var card = FaceSamples.Card();
+        var result = await SelfieAsync(user, Script(card, new FaceReading(1, 0.5, 0.35, 0.99, FaceSamples.Similar(card.Embedding!, 0.9))));
+        Assert.Equal(KycStatus.Pending, result.Status);
+        var row = await CurrentAsync(user);
+        Assert.Equal((null, 0.99), (row.LivenessPassed, row.SpoofScore));
+        Assert.Equal(0.9, row.MatchScore!.Value, 3);
+        Assert.Null(row.Flags);
+    }
+
+    [Fact]
+    public async Task AModelFailureLeavesTheAttemptToTheAdmin()
+    {
+        var (user, challenge) = await ReadyForWebcamAsync();
+        Assert.Equal(KycStatus.Pending, (await WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(10), faces: Script())).Status);
+        Assert.Equal("face-check-error", (await CurrentAsync(user)).Flags);
+    }
+
     [Fact]
     public async Task DraftsLeftForADayAreDeleted()
     {
@@ -363,5 +567,139 @@ public sealed class EkycSqlTests : IDisposable
     private sealed class ShiftedClock(TimeSpan shift) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + shift;
+    }
+}
+
+// Hands out prepared readings in call order; Ready is false when given none (models not installed), and it throws when
+// it runs out (a model failure).
+internal sealed class ScriptedFaces(FaceReading[]? readings) : IFaceAnalyzer
+{
+    private int next;
+    public bool Ready => readings is not null;
+    public FaceReading Read(byte[] image, FaceNeeds needs) =>
+        next < readings!.Length ? readings[next++] : throw new InvalidOperationException("Model failed.");
+}
+
+internal static class FaceSamples
+{
+    public static float[] Unit(int axis) { var v = new float[8]; v[axis] = 1; return v; }
+
+    // A unit vector whose cosine with `reference` (a unit vector on axis 0) is `cosine`.
+    public static float[] Similar(float[] reference, double cosine)
+    {
+        var v = new float[reference.Length];
+        for (var i = 0; i < v.Length; i++) v[i] = (float)(reference[i] * cosine);
+        v[1] += (float)Math.Sqrt(1 - cosine * cosine);
+        return v;
+    }
+
+    public static FaceReading Card() => new(1, 0.5, null, null, Unit(0));
+
+    // Card, then five frames that show every challenge done as asked.
+    public static FaceReading[] Webcam(IReadOnlyList<string> actions, double match, double live)
+    {
+        var card = Card();
+        var face = Similar(card.Embedding!, match);
+        var frames = new List<FaceReading> { card, new(1, 0.5, 0.35, live, face) };
+        foreach (var action in actions)
+            frames.Add(action switch
+            {
+                LivenessRules.Left => new FaceReading(1, 0.8),
+                LivenessRules.Right => new FaceReading(1, 0.2),
+                _ => new FaceReading(1, 0.5, 0.1, null, face)
+            });
+        frames.Add(new FaceReading(1, 0.52, 0.36, live, face));
+        return frames.ToArray();
+    }
+}
+
+public sealed class FaceRulesTests
+{
+    private static readonly FaceThresholds T = new();
+    private static readonly string[] Actions = [LivenessRules.Blink, LivenessRules.Left, LivenessRules.Right];
+
+    private static FaceVerdict Webcam(FaceReading[] readings, params string[] documentFlags) =>
+        FaceRules.Webcam(readings[0], readings[1..], Actions, documentFlags, T);
+
+    [Fact]
+    public void OnlyACleanPassIsApproved()
+    {
+        var verdict = Webcam(FaceSamples.Webcam(Actions, 0.6, 0.95));
+        Assert.Equal((KycStatus.Verified, (string?)null, (bool?)true), (verdict.Status, verdict.ReasonCode, verdict.LivenessPassed));
+        Assert.Empty(verdict.Flags);
+        // A typed CCCD or a name that differs still needs a person, however good the scores.
+        Assert.Equal(KycStatus.Pending, Webcam(FaceSamples.Webcam(Actions, 0.6, 0.95), "manual-entry").Status);
+    }
+
+    [Theory]
+    [InlineData(0.6, 0.1, FaceRules.SpoofSuspected)]
+    [InlineData(0.1, 0.95, FaceRules.FaceMismatch)]
+    public void ClearFailuresAreRefused(double match, double live, string reason)
+    {
+        var verdict = Webcam(FaceSamples.Webcam(Actions, match, live));
+        Assert.Equal((KycStatus.Rejected, reason), (verdict.Status, verdict.ReasonCode));
+    }
+
+    [Theory]
+    [InlineData(0.3, 0.95, "match-low")]
+    [InlineData(0.6, 0.5, "live-low")]
+    public void InBetweenScoresWaitForTheAdmin(double match, double live, string flag)
+    {
+        var verdict = Webcam(FaceSamples.Webcam(Actions, match, live));
+        Assert.Equal(KycStatus.Pending, verdict.Status);
+        Assert.Equal([flag], verdict.Flags);
+    }
+
+    [Fact]
+    public void EachChallengeMustShowInItsFrame()
+    {
+        var readings = FaceSamples.Webcam(Actions, 0.6, 0.95);
+        // Frames: [card, front, blink, left, right, front]. Turning the wrong way is not a left turn.
+        readings[3] = new FaceReading(1, 0.2);
+        var verdict = Webcam(readings);
+        Assert.Equal((KycStatus.Rejected, FaceRules.LivenessFailed, (bool?)false), (verdict.Status, verdict.ReasonCode, verdict.LivenessPassed));
+        Assert.Contains("frame-3:left-not-seen", verdict.Report);
+
+        readings = FaceSamples.Webcam(Actions, 0.6, 0.95);
+        readings[2] = readings[2] with { Eye = 0.3 };
+        Assert.Contains("frame-2:blink-not-seen", Webcam(readings).Report);
+
+        readings = FaceSamples.Webcam(Actions, 0.6, 0.95);
+        readings[5] = readings[5] with { Faces = 2 };
+        Assert.Contains("frame-5:several-faces", Webcam(readings).Report);
+
+        readings = FaceSamples.Webcam(Actions, 0.6, 0.95);
+        readings[1] = readings[1] with { Yaw = 0.75 };
+        Assert.Contains("frame-1:not-frontal", Webcam(readings).Report);
+    }
+
+    [Fact]
+    public void ADifferentPersonMidwayIsRefused()
+    {
+        var readings = FaceSamples.Webcam(Actions, 0.6, 0.95);
+        readings[5] = readings[5] with { Embedding = FaceSamples.Unit(5) };
+        var verdict = Webcam(readings);
+        Assert.Equal((KycStatus.Rejected, FaceRules.FaceChanged), (verdict.Status, verdict.ReasonCode));
+    }
+
+    [Fact]
+    public void NoFaceOnTheCardWaitsForTheAdmin()
+    {
+        var readings = FaceSamples.Webcam(Actions, 0.6, 0.95);
+        var verdict = FaceRules.Webcam(new FaceReading(0), readings[1..], Actions, [], T);
+        Assert.Equal(KycStatus.Pending, verdict.Status);
+        Assert.Null(verdict.Match);
+        Assert.Contains("card-face-missing", verdict.Flags);
+    }
+
+    [Fact]
+    public void ASelfieIsNeverDecided()
+    {
+        var card = FaceSamples.Card();
+        var high = FaceRules.Upload(card, new FaceReading(1, 0.5, 0.35, 0.99, card.Embedding), T);
+        Assert.Equal((KycStatus.Pending, (bool?)null), (high.Status, high.LivenessPassed));
+        var low = FaceRules.Upload(card, new FaceReading(1, 0.5, 0.35, 0.01, FaceSamples.Unit(3)), T);
+        Assert.Equal(KycStatus.Pending, low.Status);
+        Assert.Equal(["live-low", "match-low"], low.Flags);
     }
 }

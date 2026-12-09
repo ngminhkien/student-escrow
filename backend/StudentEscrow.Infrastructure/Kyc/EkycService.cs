@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using StudentEscrow.Application.Common;
 using StudentEscrow.Application.Kyc;
 using StudentEscrow.Domain.Kyc;
@@ -7,9 +8,11 @@ using StudentEscrow.Infrastructure.Persistence;
 
 namespace StudentEscrow.Infrastructure.Kyc;
 
-// Plan 12.5. Step 1 reads the CCCD (QR, or typed and then always reviewed); step 2 takes the face. Option B (uploaded
-// selfie) is never approved automatically, so every attempt here ends in the Admin queue. Images are deleted once decided.
-public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycImageReader reader, IKycService kyc, TimeProvider clock)
+// Plan 12.5. Step 1 reads the CCCD (QR, or typed and then always reviewed); step 2 takes the face, by webcam challenges
+// (option A) or an uploaded selfie (option B, never approved automatically). The face models (12c) then approve a clean
+// webcam attempt, refuse a clear failure, or leave it for an Admin with their scores. Images are deleted once decided.
+public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycImageReader reader, IKycService kyc, TimeProvider clock,
+    IFaceAnalyzer faces, KycSettings settings, ILogger<EkycService> logger)
 {
     public async Task<KycResponse> SubmitDocumentAsync(Guid userId, Stream? front, Stream? back, ManualCccdRequest? manual, CancellationToken ct)
     {
@@ -59,12 +62,122 @@ public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycIm
     public async Task<KycResponse> SubmitSelfieAsync(Guid userId, Stream? selfie, CancellationToken ct)
     {
         if (selfie is null) throw new ApplicationError("IMAGE_REQUIRED", "Tải lên ảnh chân dung.", 400);
-        var submission = await KycRepository.Current(db, userId).FirstOrDefaultAsync(ct);
-        if (submission?.Status != KycStatus.Draft)
-            throw new ApplicationError("KYC_DOCUMENT_REQUIRED", "Tải ảnh CCCD trước khi gửi ảnh chân dung.", 409);
+        var submission = await DraftAsync(userId, ct);
         var image = await reader.ReadAsync(selfie, "chân dung", false, ct);
         await vault.SaveAsync(submission.Id, "selfie", image.Jpeg, ct);
         submission.SubmitFace(KycMethod.Upload, clock.GetUtcNow());
+        // Option B: scores only, to help the Admin; never decided by the models.
+        var verdict = await CheckFacesAsync(submission, card => FaceRules.Upload(card, faces.Read(image.Jpeg, FaceNeeds.Live | FaceNeeds.Embedding), settings.Face), ct);
+        if (verdict is not null) Record(submission, verdict);
+        return await SaveFaceAsync(userId, ct);
+    }
+
+    // Option A, step 1: the challenges to perform, in an order the server chose and signed for this draft.
+    public async Task<LivenessChallenge> StartLivenessAsync(Guid userId, CancellationToken ct)
+    {
+        var submission = await DraftAsync(userId, ct);
+        var now = clock.GetUtcNow();
+        var actions = LivenessRules.Shuffle();
+        return new LivenessChallenge(LivenessRules.Encode(new LivenessTicket(submission.Id, userId, actions, now), vault.LivenessKey),
+            actions, now + LivenessRules.Lifetime);
+    }
+
+    // Option A, step 2: the frames taken while the browser watched the challenges. The server judges them again with its
+    // own models, since the browser's verdict can be forged.
+    public async Task<KycResponse> SubmitWebcamAsync(Guid userId, string? token, IReadOnlyList<Stream> frames, CancellationToken ct)
+    {
+        var submission = await DraftAsync(userId, ct);
+        var ticket = LivenessRules.Decode(token, vault.LivenessKey);
+        if (ticket is null || ticket.UserId != userId || ticket.SubmissionId != submission.Id)
+            throw new ApplicationError("LIVENESS_INVALID", "Phiên kiểm tra webcam không hợp lệ. Bắt đầu lại.", 400);
+        var now = clock.GetUtcNow();
+        if (now > ticket.IssuedAt + LivenessRules.Lifetime)
+            throw new ApplicationError("LIVENESS_EXPIRED", "Phiên kiểm tra webcam đã hết hạn. Bắt đầu lại.", 409);
+        if (now < ticket.IssuedAt + LivenessRules.MinDuration)
+            throw new ApplicationError("LIVENESS_TOO_FAST", "Các thử thách hoàn thành nhanh bất thường. Bắt đầu lại.", 400);
+        if (frames.Count != LivenessRules.FrameCount)
+            throw new ApplicationError("FRAMES_INVALID", $"Cần đúng {LivenessRules.FrameCount} khung hình từ webcam.", 400);
+
+        var images = new List<byte[]>(frames.Count);
+        var blurry = false;
+        for (var i = 0; i < frames.Count; i++)
+        {
+            var (image, soft) = await reader.ReadFrameAsync(frames[i], $"khung hình {i + 1}", LivenessRules.IsFrontal(i), ct);
+            images.Add(image.Jpeg);
+            blurry |= soft;
+        }
+        if (blurry) submission.AddFlag("blurry-frames");
+        var documentFlags = (submission.Flags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var verdict = await CheckFacesAsync(submission, card =>
+            FaceRules.Webcam(card, images.Select((image, i) => faces.Read(image, FrameNeeds(i, ticket.Actions))).ToList(), ticket.Actions, documentFlags, settings.Face), ct);
+
+        if (verdict is { Status: KycStatus.Rejected, ReasonCode: FaceRules.LivenessFailed })
+        {
+            // The challenges were not seen in the frames: most often a capture problem, so the draft stays and the user
+            // tries the webcam again without uploading the card again. No frame is kept.
+            logger.LogInformation("eKYC webcam frames for {Submission} did not show the challenges: {Report}", submission.Id, verdict.Report);
+            throw new ApplicationError("LIVENESS_NOT_PASSED",
+                "Máy chủ không thấy đủ các thử thách trong khung hình (quay trái, quay phải, chớp mắt, nhìn thẳng). Làm lại bước webcam.", 422);
+        }
+        submission.SubmitFace(KycMethod.Webcam, now, string.Join(',', ticket.Actions));
+        if (verdict is not null) Record(submission, verdict);
+        if (submission.Status == KycStatus.Pending)
+            for (var i = 0; i < images.Count; i++) await vault.SaveAsync(submission.Id, $"frame-{i + 1}", images[i], ct);
+        else Decided(submission, now);
+        var response = await SaveFaceAsync(userId, ct);
+        if (submission.Status != KycStatus.Pending) vault.Delete(submission.Id);
+        return response;
+    }
+
+    // Straight-on frames are compared with the card and checked for spoofing; the blink frame needs the eyes and must
+    // still be the same person; a turned frame needs only where the face points.
+    private static FaceNeeds FrameNeeds(int index, IReadOnlyList<string> actions)
+    {
+        if (LivenessRules.IsFrontal(index)) return FaceNeeds.Live | FaceNeeds.Eyes | FaceNeeds.Embedding;
+        return actions[index - 1] == LivenessRules.Blink ? FaceNeeds.Eyes | FaceNeeds.Embedding : FaceNeeds.None;
+    }
+
+    // Null when the models are not installed or failed: the attempt then waits for an Admin, flagged.
+    private async Task<FaceVerdict?> CheckFacesAsync(KycSubmission submission, Func<FaceReading?, FaceVerdict> check, CancellationToken ct)
+    {
+        if (!faces.Ready) { submission.AddFlag("models-missing"); return null; }
+        try
+        {
+            var front = await vault.ReadAsync(submission.Id, "front", ct);
+            // CPU-bound for a second or two; off the request thread so other requests keep moving.
+            return await Task.Run(() => check(front is null ? null : faces.Read(front, FaceNeeds.Embedding)), ct);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "eKYC face check failed for {Submission}", submission.Id);
+            submission.AddFlag("face-check-error");
+            return null;
+        }
+    }
+
+    private void Record(KycSubmission submission, FaceVerdict verdict)
+    {
+        submission.RecordFaceCheck(verdict.LivenessPassed, verdict.Live, verdict.Match, settings.Face.MatchPassAt, FaceRules.ModelVersion, verdict.Report);
+        foreach (var flag in verdict.Flags) submission.AddFlag(flag);
+        if (verdict.Status != KycStatus.Pending) submission.Decide(verdict.Status == KycStatus.Verified, verdict.ReasonCode, null, null, clock.GetUtcNow());
+    }
+
+    // Decided by the models: logged with no Admin, and its images go once the decision is stored.
+    private void Decided(KycSubmission submission, DateTimeOffset now)
+    {
+        submission.MarkImagesDeleted(now);
+        db.KycReviewLogs.Add(new KycReviewLog { SubmissionId = submission.Id, Decision = submission.Status, ReasonCode = submission.ReasonCode ?? "AUTO_VERIFIED", At = now });
+    }
+
+    private async Task<KycSubmission> DraftAsync(Guid userId, CancellationToken ct)
+    {
+        var submission = await KycRepository.Current(db, userId).FirstOrDefaultAsync(ct);
+        return submission?.Status == KycStatus.Draft ? submission
+            : throw new ApplicationError("KYC_DOCUMENT_REQUIRED", "Tải ảnh CCCD trước khi gửi ảnh khuôn mặt.", 409);
+    }
+
+    private async Task<KycResponse> SaveFaceAsync(Guid userId, CancellationToken ct)
+    {
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
         {
@@ -103,7 +216,7 @@ public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycIm
                          orderby entry.At
                          select new KycReviewEntry(entry.Decision, entry.ReasonCode, entry.Note, admin == null ? null : admin.Email, entry.At)).ToListAsync(ct);
         return new KycAdminDetail(Row(row.submission, row.Email, row.FullName, EkycRules.Today(clock.GetUtcNow())), wallet,
-            row.submission.ReviewNote, vault.List(id), row.submission.ImagesDeletedAt, log);
+            row.submission.ReviewNote, vault.List(id), row.submission.ImagesDeletedAt, log, row.submission.FaceReport, row.submission.ModelVersion);
     }
 
     public async Task<byte[]> ImageAsync(Guid id, string name, CancellationToken ct)
@@ -184,6 +297,6 @@ public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycIm
     }
 
     private static KycAdminRow Row(KycSubmission s, string email, string accountName, DateOnly today) => new(s.Id, email, accountName, s.FullName,
-        s.DateOfBirth, s.DateOfBirth is { } birth ? EkycRules.Age(birth, today) : null, s.CccdLast4, s.QrRead, s.Method, s.Flags, s.Status,
+        s.DateOfBirth, s.DateOfBirth is { } birth ? EkycRules.Age(birth, today) : null, s.CccdLast4, s.QrRead, s.Method, s.Challenge, s.Flags, s.Status,
         s.ReasonCode, s.LivenessPassed, s.SpoofScore, s.MatchScore, s.MatchThreshold, s.FaceSubmittedAt ?? s.SubmittedAt, s.ReviewedAt);
 }
