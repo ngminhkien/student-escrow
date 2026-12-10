@@ -317,6 +317,38 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.ToTable("KycSubmissions", (string)null);
                 });
 
+            modelBuilder.Entity("StudentEscrow.Domain.Kyc.KycThresholdChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AdminUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Thresholds")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminUserId");
+
+                    b.HasIndex("At");
+
+                    b.ToTable("KycThresholdChanges", (string)null);
+                });
+
             modelBuilder.Entity("StudentEscrow.Domain.Ledger.BankTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1468,6 +1500,15 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WalletLinkId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("StudentEscrow.Domain.Kyc.KycThresholdChange", b =>
+                {
+                    b.HasOne("StudentEscrow.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("AdminUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("StudentEscrow.Domain.Ledger.BankTransaction", b =>

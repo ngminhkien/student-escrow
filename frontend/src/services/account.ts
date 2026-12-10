@@ -1,3 +1,4 @@
+import { fitImage } from "../infrastructure/images";
 import { api } from "../infrastructure/http/client";
 import type { Deposit, Kyc, KycSubmission, LivenessChallenge, ManualCccd, LinkedWallet, Session, WalletAccount, WalletChallenge, WalletChallengeRequest, WalletLinkRequest } from "../domain/types";
 
@@ -15,15 +16,16 @@ export const linkWallet = (token: string, input: WalletLinkRequest, signal?: Abo
 export const submitKyc = (token: string, input: KycSubmission, signal?: AbortSignal): Promise<Kyc> => api("/kyc/submissions", token, "POST", input, signal);
 
 // eKYC step 1: both sides of the CCCD; the typed details are sent only after the QR could not be read.
-export function submitCccd(token: string, front: File, back: File, manual?: ManualCccd): Promise<Kyc> {
+// Cards are sent at up to 3000 px: the QR is small on a card, so it needs more pixels than the 2000 px the server keeps.
+export async function submitCccd(token: string, front: File, back: File, manual?: ManualCccd): Promise<Kyc> {
   const data = new FormData();
-  data.append("front", front); data.append("back", back);
+  data.append("front", await fitImage(front, 3000)); data.append("back", await fitImage(back, 3000));
   if (manual) { data.append("number", manual.number); data.append("fullName", manual.fullName); data.append("dateOfBirth", manual.dateOfBirth); }
   return api("/kyc/ekyc/document", token, "POST", data);
 }
-export function submitSelfie(token: string, selfie: File): Promise<Kyc> {
+export async function submitSelfie(token: string, selfie: File): Promise<Kyc> {
   const data = new FormData();
-  data.append("selfie", selfie);
+  data.append("selfie", await fitImage(selfie, 2000));
   return api("/kyc/ekyc/selfie", token, "POST", data);
 }
 // eKYC option A: the server picks and signs the challenges, then takes the frames recorded while they were done.

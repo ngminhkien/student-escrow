@@ -61,9 +61,14 @@ npm run smoke:custodial                  # chỉ chạy với API trỏ vào dat
 Script dừng lại nếu cổng 8545, 5180 hoặc 5173 đang bận, và không xóa gì nếu deploy lỗi. Theo thứ tự, nó làm:
 
 1. Bật Hardhat node mới và deploy contract. Ví #0 là Admin, ví nhận phí và ví nền tảng cấp ETH.
-2. Sao lưu DB vào thư mục Backup của SQL Server (`<tên DB>_before_demo_run.bak`, ghi đè bản trước), rồi xóa dữ liệu không còn đúng với chain: đơn hàng và file đơn hàng, yêu cầu nạp, lịch sử sổ cái, bản sao block, sự kiện, Arbiter và deployment. Số dư sổ cái về 0.
-3. Đưa ETH của ví #1 đến #19 về 0, và Admin xác minh on-chain các ví có KYC `VERIFIED`.
+2. Sao lưu DB vào thư mục Backup của SQL Server (`<tên DB>_before_demo_run.bak`, ghi đè bản trước), rồi xóa dữ liệu không còn đúng với chain: đơn hàng và file đơn hàng, yêu cầu nạp, lịch sử sổ cái, bản sao block, sự kiện, Arbiter và deployment. Số dư sổ cái về 0. Mọi tài khoản cũng bị xóa (kèm ví, khóa ví lưu ký, hồ sơ và ảnh eKYC), trừ tài khoản Admin đang liên kết ví Hardhat #0; ngưỡng eKYC Admin đã lưu được giữ. Mỗi lần demo bắt đầu lại từ đăng ký.
+3. Đưa ETH của ví #1 đến #19 về 0, và xác minh lại ví Admin nếu Admin có KYC `VERIFIED`.
 4. Bật API và frontend.
+
+Cửa sổ Hardhat node và API chỉ giữ màn hình cuối, nên log đầy đủ còn ghi vào `.artifacts\logs\node.log` và `.artifacts\logs\api.log`.
+
+Cửa sổ Hardhat node và API chỉ giữ màn hình cuối, nên log đầy đủ còn ghi vào `.artifacts\logs
+ode.log` và `.artifacts\logspi.log`.
 
 **Được giữ:** tài khoản, liên kết ví, khóa ví lưu ký, hồ sơ KYC. **Arbiter:** script đặt ví Admin #0 làm Arbiter mặc định; Admin phân xử ở mục **Phân xử**. Admin cũng là ví nhận phí 1% trên phần Seller được nhận, nên đây là lựa chọn cho demo, không phải mô hình trung lập. **Không tự làm:** xác minh tài khoản chưa có KYC `VERIFIED`. KYC đạt giữa chừng chỉ được tự xác minh từ lần chạy sau.
 
@@ -113,7 +118,7 @@ Người dùng chuyển khoản từ app ngân hàng của mình. SePay theo dõ
 
 ## Rút tiền và tài khoản Kế toán
 
-Tài khoản **Kế toán** là tài khoản duy nhất xử lý tiền thật: chuyển khoản cho yêu cầu rút và đối soát tiền về chưa khớp. Admin vẫn là Arbiter và chỉ **xem** các hàng chờ này. Kế toán được nhận diện bằng `Roles:AccountantEmail` (Development: `accountantAdmin@gmail.com`); đăng ký tài khoản đó một lần bằng ví lưu ký, `demo-run` giữ lại tài khoản. Kế toán không rút tiền về ngân hàng và không tham gia đơn hàng thông thường. Giao diện hỏi `GET /api/accounting/role` để mở tab **Kế toán**.
+Tài khoản **Kế toán** là tài khoản duy nhất xử lý tiền thật: chuyển khoản cho yêu cầu rút và đối soát tiền về chưa khớp. Admin vẫn là Arbiter và chỉ **xem** các hàng chờ này. Kế toán được nhận diện bằng `Roles:AccountantEmail` (Development: `accountantAdmin@gmail.com`); đăng ký tài khoản đó bằng ví lưu ký sau mỗi lần chạy `demo-run` (script xóa mọi tài khoản trừ Admin). Kế toán không rút tiền về ngân hàng và không tham gia đơn hàng thông thường. Giao diện hỏi `GET /api/accounting/role` để mở tab **Kế toán**.
 
 **Người dùng ví lưu ký rút tiền** ở trang Tài khoản & ví (`POST /api/wallets/withdrawals`): số tiền từ 10.000 ₫ đến 5.000.000 ₫, tên ngân hàng, số tài khoản (6–20 chữ số), tên chủ tài khoản; cần KYC `VERIFIED`; tối đa 3 yêu cầu đang chờ.
 
@@ -172,7 +177,8 @@ Sau khi đăng ký, người dùng tải ảnh hai mặt CCCD (đọc mã QR, ki
 - **Mô hình phía server** (quyết định): `.\scripts\fetch-kyc-models.ps1` tải SCRFD, ArcFace, 2d106 (InsightFace buffalo_l, chỉ dùng phi thương mại) và MiniFASNet V2/V1SE (Apache-2.0) vào `.runtime/models/` (khoảng 290 MB lần đầu, có kiểm SHA-256). `demo-run` tự gọi cả hai script. Chạy bằng ONNX Runtime trên CPU, khoảng 0,4 giây mỗi ảnh.
 - **Quyết định với webcam:** server kiểm lại từng khung (một khuôn mặt, nhìn thẳng ở khung 1 và 5, đúng hướng quay, mắt nhắm ở khung chớp, cùng một người suốt phiên), điểm người thật và điểm khớp với ảnh trên CCCD. Đạt rõ ràng và không có cờ nào → `VERIFIED` ngay. Điểm thấp rõ (ảnh in/màn hình, khác người, đổi người giữa chừng) → `REJECTED`, làm lại từ đầu. Không thấy đủ thử thách → giữ bản nháp, làm lại bước webcam. Còn lại → chờ Admin với điểm và bảng số liệu từng khung.
 - **Ảnh tải lên** (phương án B) và hồ sơ nhập tay luôn chờ Admin; mô hình chỉ cho điểm tham khảo.
-- Ngưỡng ở `Kyc:Face` (`MatchPassAt` 0,45, `MatchRejectBelow` 0,20, `LivePassAt` 0,70, `LiveRejectBelow` 0,30, …), chưa hiệu chỉnh bằng CCCD thật. Thiếu file mô hình thì mọi hồ sơ chờ Admin, gắn cờ "Máy chủ chưa cài mô hình khuôn mặt".
+- Ngưỡng mặc định ở `Kyc:Face` (`MatchPassAt` 0,45, `MatchRejectBelow` 0,20, `LivePassAt` 0,70, `LiveRejectBelow` 0,30, …). Admin đổi ngưỡng ở **Quản trị → Hiệu chỉnh ngưỡng eKYC**: lưu vào bảng `KycThresholdChanges` (giữ lịch sử, bản mới nhất áp dụng ngay, `demo-run` không xoá). Ở đó có công cụ so khớp ảnh của nhóm (CCCD + ảnh mặt từng người, ảnh giả) để đề xuất ngưỡng: ảnh chỉ chấm điểm trong bộ nhớ, không lưu. Có thêm bảng điểm các lượt eKYC đã chạy. Thiếu file mô hình thì mọi hồ sơ chờ Admin, gắn cờ "Máy chủ chưa cài mô hình khuôn mặt".
+- Kịch bản thử tay: `docs/KICH_BAN_TEST_TONG.md`.
 - Test với mô hình thật: `FaceModelTests` chạy khi có `.runtime/models`; phần ảnh mẫu cần `STUDENT_ESCROW_FACE_SAMPLES` trỏ tới thư mục ảnh mẫu của [uniface](https://github.com/yakhyo/uniface/tree/main/assets/source) (repo không giữ ảnh người thật).
 
 ## Quy chuẩn demo đã chốt

@@ -171,7 +171,74 @@ public sealed class KycImageReader(KycSettings settings)
         return gray;
     }
 
-    // The CCCD QR is small (about 2 cm) in a corner of a large photo: try the whole image, then each upscaled quarter.
+    private const int QrSearchSide = 1000, QrCell = 12, QrCandidates = 4;
+    private const float QrCropSide = 1000f;
+
+    // Where a QR may be: on a copy 1000 px long, 12 px cells crowded with sharp dark/light changes (a QR is half dark,
+    // half light, with a module edge every few pixels), joined into clusters. Text lines join into long thin clusters and
+    // plain areas never qualify, so only roughly square, well-filled clusters are kept, largest first. Rectangles are in
+    // the coordinates of `image`.
+    public static IReadOnlyList<SKRect> QrAreas(SKBitmap image)
+    {
+        var scale = Math.Min(1.0, (double)QrSearchSide / Math.Max(image.Width, image.Height));
+        using var resized = scale < 1 ? image.Resize(new SKImageInfo(Math.Max(1, (int)(image.Width * scale)), Math.Max(1, (int)(image.Height * scale)),
+            SKColorType.Rgba8888, SKAlphaType.Premul), Smooth) : null;
+        var small = resized ?? image;
+        int width = small.Width, columns = width / QrCell, rows = small.Height / QrCell;
+        if (columns < 3 || rows < 3) return [];
+        var gray = Gray(small);
+        var busy = new bool[columns, rows];
+        const double CellArea = QrCell * QrCell;
+        for (var row = 0; row < rows; row++)
+            for (var column = 0; column < columns; column++)
+            {
+                int dark = 0, light = 0, jumps = 0;
+                for (var y = row * QrCell; y < (row + 1) * QrCell; y++)
+                    for (var x = column * QrCell; x < (column + 1) * QrCell; x++)
+                    {
+                        var value = gray[y * width + x];
+                        if (value < 80) dark++; else if (value > 140) light++;
+                        if (x > column * QrCell && Math.Abs(value - gray[y * width + x - 1]) > 60) jumps++;
+                        if (y > row * QrCell && Math.Abs(value - gray[(y - 1) * width + x]) > 60) jumps++;
+                    }
+                busy[column, row] = dark / CellArea is > 0.2 and < 0.8 && light / CellArea > 0.15 && jumps / CellArea > 0.12;
+            }
+
+        var seen = new bool[columns, rows];
+        var clusters = new List<(SKRect Area, int Cells)>();
+        var pending = new Stack<(int Column, int Row)>();
+        for (var row = 0; row < rows; row++)
+            for (var column = 0; column < columns; column++)
+            {
+                if (!busy[column, row] || seen[column, row]) continue;
+                int left = column, right = column, top = row, bottom = row, cells = 0;
+                seen[column, row] = true;
+                pending.Push((column, row));
+                while (pending.Count > 0)
+                {
+                    var (x, y) = pending.Pop();
+                    cells++;
+                    left = Math.Min(left, x); right = Math.Max(right, x); top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+                    for (var dy = -1; dy <= 1; dy++)
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = x + dx, ny = y + dy;
+                            if (nx < 0 || ny < 0 || nx >= columns || ny >= rows || !busy[nx, ny] || seen[nx, ny]) continue;
+                            seen[nx, ny] = true;
+                            pending.Push((nx, ny));
+                        }
+                }
+                int spanX = right - left + 1, spanY = bottom - top + 1;
+                if (spanX < 3 || spanY < 3 || spanX > 3 * spanY || spanY > 3 * spanX || cells < 0.4 * spanX * spanY) continue;
+                var back = 1 / scale;
+                clusters.Add((new SKRect((float)(left * QrCell * back), (float)(top * QrCell * back),
+                    (float)((right + 1) * QrCell * back), (float)((bottom + 1) * QrCell * back)), cells));
+            }
+        return clusters.OrderByDescending(cluster => cluster.Cells).Take(QrCandidates).Select(cluster => cluster.Area).ToList();
+    }
+
+    // The CCCD QR is small (about 2 cm) in a corner of a large photo: try the whole image, then the places that look like a
+    // QR cut out and enlarged, then a smaller copy and each upscaled quarter.
     public static string? ReadQr(SKBitmap image)
     {
         var reader = new ZXing.SkiaSharp.BarcodeReader
@@ -194,9 +261,22 @@ public sealed class KycImageReader(KycSettings settings)
     private static IEnumerable<(SKBitmap Bitmap, bool Owned)> Attempts(SKBitmap image)
     {
         yield return (image, false);
+        using var whole = SKImage.FromBitmap(image);
+        // On a real phone photo the QR is a few hundred pixels of a 12 MP image, soft and over the card's printed pattern:
+        // ZXing misses it in the whole image but reads it once it is cut out and enlarged, so find where it is first.
+        foreach (var area in QrAreas(image))
+        {
+            var margin = Math.Max(area.Width, area.Height) * 0.25f;
+            var source = new SKRect(Math.Max(0, area.Left - margin), Math.Max(0, area.Top - margin),
+                Math.Min(image.Width, area.Right + margin), Math.Min(image.Height, area.Bottom + margin));
+            var scale = QrCropSide / Math.Max(source.Width, source.Height);
+            var crop = new SKBitmap(new SKImageInfo(Math.Max(1, (int)(source.Width * scale)), Math.Max(1, (int)(source.Height * scale)), SKColorType.Rgba8888, SKAlphaType.Premul));
+            using (var canvas = new SKCanvas(crop))
+                canvas.DrawImage(whole, source, new SKRect(0, 0, crop.Width, crop.Height), Smooth);
+            yield return (crop, true);
+        }
         if (Fit(image, 1600) is { } smaller) yield return (smaller, true);
         int halfW = image.Width / 2, halfH = image.Height / 2;
-        using var whole = SKImage.FromBitmap(image);
         foreach (var (x, y) in new[] { (halfW, 0), (0, 0), (halfW, halfH), (0, halfH) })
         {
             var crop = new SKBitmap(new SKImageInfo(halfW, halfH, SKColorType.Rgba8888, SKAlphaType.Premul));

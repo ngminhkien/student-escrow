@@ -74,12 +74,9 @@ if (kycSettings.EnableMockVerification && !builder.Environment.IsDevelopment())
 {
     throw new InvalidOperationException("Mock KYC is allowed only in Development.");
 }
-var face = kycSettings.Face;
-if (face.MatchRejectBelow is < -1 or > 1 || face.MatchPassAt < face.MatchRejectBelow || face.MatchPassAt > 1
-    || face.LiveRejectBelow is < 0 or > 1 || face.LivePassAt < face.LiveRejectBelow || face.LivePassAt > 1
-    || face.SameSessionAt is < -1 or > 1 || face.FrontalWithin is <= 0 or >= 0.5 || face.TurnAt is <= 0 or >= 0.5 || face.BlinkRatio is <= 0 or >= 1)
+if (kycSettings.Face.Problem() is { } faceProblem)
 {
-    throw new InvalidOperationException("Invalid Kyc:Face thresholds: each reject value must not exceed its pass value, all within range.");
+    throw new InvalidOperationException($"Invalid Kyc:Face thresholds: {faceProblem}");
 }
 builder.Services.AddSingleton(walletSettings);
 builder.Services.AddSingleton(kycSettings);
@@ -92,6 +89,7 @@ builder.Services.AddSingleton(_ => KycVault.Load(kycSettings, builder.Environmen
 builder.Services.AddSingleton<KycImageReader>();
 // Plan 12.5, 12c: ONNX face models, loaded on first use. Without the files eKYC sends every attempt to an Admin.
 builder.Services.AddSingleton<IFaceAnalyzer>(_ => new FaceAnalyzer(kycSettings.ModelDirectory));
+builder.Services.AddScoped<KycCalibrationService>();
 builder.Services.AddScoped<EkycService>();
 builder.Services.AddHostedService<KycDraftPurger>();
 builder.Services.AddDbContext<StudentEscrowDbContext>(options => options.UseSqlServer(connectionString));
@@ -306,8 +304,11 @@ if (demoReset is not null)
     if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("The demo reset is allowed only in Development.");
     await using var scope = app.Services.CreateAsyncScope();
     var reset = await StudentEscrow.Infrastructure.Demo.DemoReset.RunAsync(scope.ServiceProvider.GetRequiredService<StudentEscrowDbContext>(), CancellationToken.None);
+    var vault = scope.ServiceProvider.GetRequiredService<KycVault>();
+    foreach (var submission in reset.RemovedKycSubmissions) vault.Delete(submission);
     await File.WriteAllTextAsync(demoReset["--demo-reset=".Length..], System.Text.Json.JsonSerializer.Serialize(reset.VerifiedWallets));
-    app.Logger.LogInformation("Demo reset done. Backup: {Backup}. Wallets to verify on the new chain: {Count}.", reset.BackupFile, reset.VerifiedWallets.Count);
+    app.Logger.LogInformation("Demo reset done. Backup: {Backup}. Wallets to verify on the new chain: {Count}. KYC attempts removed: {Removed}.",
+        reset.BackupFile, reset.VerifiedWallets.Count, reset.RemovedKycSubmissions.Count);
     return;
 }
 

@@ -49,6 +49,51 @@ internal static class CccdImages
         return KycImageReader.Jpeg(bitmap, 92);
     }
 
+    // Like a real phone photo: 4000x3000, the card turned 90° on a grained table, the QR about 220 px, slightly soft and
+    // printed over the card's guilloche pattern. ZXing alone misses it, in the whole image and in each quarter; the reader
+    // has to find where it is and enlarge it.
+    public static byte[] PhonePhoto(string qr)
+    {
+        var smooth = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+        using var bitmap = new SKBitmap(new SKImageInfo(4000, 3000, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            canvas.Clear(new SKColor(196, 150, 110));
+            var random = new Random(3);
+            using var grain = new SKPaint { Color = new SKColor(150, 105, 70), StrokeWidth = 2 };
+            for (var i = 0; i < 1500; i++)
+            {
+                float x = random.Next(4000), y = random.Next(3000);
+                canvas.DrawLine(x, y, x + random.Next(10, 60), y + random.Next(-2, 3), grain);
+            }
+            canvas.Translate(2800, 500);
+            canvas.RotateDegrees(90);
+            using var card = new SKPaint { Color = new SKColor(185, 220, 228) };
+            canvas.DrawRoundRect(new SKRect(0, 0, 2000, 1250), 40, 40, card);
+            using var guilloche = new SKPaint { Color = new SKColor(120, 175, 190), StrokeWidth = 3, IsStroke = true, IsAntialias = true };
+            for (var radius = 40; radius < 900; radius += 14) canvas.DrawCircle(1500, 350, radius, guilloche);
+            using var ink = new SKPaint { Color = new SKColor(30, 30, 40) };
+            for (var line = 0; line < 9; line++)
+                for (var x = 700; x < 1900; x += random.Next(14, 30))
+                    canvas.DrawRect(new SKRect(x, 420 + line * 80, x + random.Next(4, 12), 420 + line * 80 + random.Next(20, 40)), ink);
+            var writer = new ZXing.SkiaSharp.BarcodeWriter
+            {
+                Format = BarcodeFormat.QR_CODE,
+                Options = new QrCodeEncodingOptions { Width = 400, Height = 400, Margin = 0, CharacterSet = "UTF-8" }
+            };
+            using var code = writer.Write(qr);
+            // Dark modules in ink; light modules let the card and its pattern show through.
+            using var modules = new SKBitmap(code.Info);
+            for (var y = 0; y < code.Height; y++)
+                for (var x = 0; x < code.Width; x++)
+                    modules.SetPixel(x, y, code.GetPixel(x, y).Red < 128 ? new SKColor(45, 45, 55) : SKColors.Transparent);
+            using var picture = SKImage.FromBitmap(modules);
+            using var soft = new SKPaint { ImageFilter = SKImageFilter.CreateBlur(1.5f, 1.5f) };
+            canvas.DrawImage(picture, new SKRect(1650, 60, 1650 + 220, 60 + 220), smooth, soft);
+        }
+        return KycImageReader.Jpeg(bitmap, 92);
+    }
+
     public static byte[] Flat(byte gray, int width = 1600, int height = 1200)
     {
         using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
@@ -191,6 +236,22 @@ public sealed class KycImageReaderTests
     private readonly KycImageReader reader = new(new KycSettings());
 
     [Fact]
+    public void ASmallTurnedQrInAPhonePhotoIsFoundAtTheSizesTheBrowserSends()
+    {
+        // A full-length address, as on real cards, makes a denser QR with smaller modules.
+        var qr = $"{CccdImages.AdultNumber}|123456789|Nguyễn Văn Thử|15032000|Nam|Số 1 Đường Thử, Phường Một, Quận Hai, Hà Nội|01012022";
+        Assert.NotNull(EkycRules.ParseQr(qr));
+        using var photo = KycImageReader.Decode(CccdImages.PhonePhoto(qr))!;
+        var plain = new ZXing.SkiaSharp.BarcodeReader { AutoRotate = true, Options = new ZXing.Common.DecodingOptions { PossibleFormats = [BarcodeFormat.QR_CODE], TryHarder = true } };
+        Assert.Null(plain.Decode(photo));
+        Assert.Equal(qr, KycImageReader.ReadQr(photo));
+        // The browser sends cards at up to 3000 px.
+        using var sent = KycImageReader.Fit(photo, 3000)!;
+        using var again = KycImageReader.Decode(KycImageReader.Jpeg(sent, 92))!;
+        Assert.Equal(qr, KycImageReader.ReadQr(again));
+    }
+
+    [Fact]
     public void ACardPhotoPassesAndItsQrIsRead()
     {
         var result = reader.Read(CccdImages.Card(CccdImages.Qr()), "mặt trước", true);
@@ -246,7 +307,10 @@ public sealed class EkycSqlTests : IDisposable
 
     private EkycService Service(StudentEscrowDbContext db, TimeProvider? clock = null, IFaceAnalyzer? faces = null) => new(db, vault, new KycImageReader(settings),
         new KycService(new KycRepository(db), new WalletRepository(db), settings, clock ?? TimeProvider.System), clock ?? TimeProvider.System,
-        faces ?? new ScriptedFaces(null), settings, Microsoft.Extensions.Logging.Abstractions.NullLogger<EkycService>.Instance);
+        faces ?? new ScriptedFaces(null), Thresholds(db, faces), Microsoft.Extensions.Logging.Abstractions.NullLogger<EkycService>.Instance);
+
+    private KycCalibrationService Thresholds(StudentEscrowDbContext db, IFaceAnalyzer? faces = null) => new(db, settings, faces ?? new ScriptedFaces(null),
+        TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<KycCalibrationService>.Instance);
 
     // Each test uses its own card numbers: the SQL database is shared and keeps rows between runs.
     private static string Number() => "0" + Random.Shared.NextInt64(10_000_000_000, 99_999_999_999).ToString();
@@ -564,6 +628,66 @@ public sealed class EkycSqlTests : IDisposable
         Assert.Empty(vault.List(id));
     }
 
+    [Fact]
+    public async Task AdminThresholdsApplyToTheNextAttemptAndKeepAHistory()
+    {
+        var admin = await UserAsync("Admin Thử");
+        await using (var db = Database())
+        {
+            var store = Thresholds(db);
+            var bad = new FaceThresholds { MatchPassAt = 0.1, MatchRejectBelow = 0.3 };
+            Assert.Equal("THRESHOLDS_INVALID", (await Assert.ThrowsAsync<ApplicationError>(() => store.SaveAsync(admin, new ThresholdUpdateRequest { Thresholds = bad }, default))).Code);
+            // A strict approve threshold: the clean pass below now waits for an Admin.
+            var state = await store.SaveAsync(admin, new ThresholdUpdateRequest { Thresholds = new FaceThresholds { MatchPassAt = 0.9 }, Note = "Thử ngưỡng chặt" }, default);
+            Assert.True(state.FromAdmin);
+            Assert.Equal(0.9, state.Current.MatchPassAt);
+            Assert.Equal(new KycSettings().Face.MatchPassAt, state.Defaults.MatchPassAt);
+            Assert.Equal("Thử ngưỡng chặt", state.History[0].Note);
+        }
+        try
+        {
+            var (user, challenge) = await ReadyForWebcamAsync();
+            var result = await WebcamAsync(user, challenge.Token, TimeSpan.FromSeconds(10), faces: Script(FaceSamples.Webcam(challenge.Actions, match: 0.62, live: 0.97)));
+            Assert.Equal(KycStatus.Pending, result.Status);
+            var row = await CurrentAsync(user);
+            Assert.Equal((0.9, "match-low"), (row.MatchThreshold, row.Flags));
+            await using var db = Database();
+            Assert.Contains(await Thresholds(db).ScoresAsync(default), score => score.Id == row.Id && score.Match is > 0.6);
+        }
+        finally
+        {
+            // The SQL database is shared: put the defaults back for the other tests.
+            await using var db = Database();
+            await Thresholds(db).SaveAsync(admin, new ThresholdUpdateRequest { Thresholds = new KycSettings().Face, Note = "Trả về mặc định sau test" }, default);
+        }
+    }
+
+    [Fact]
+    public async Task CalibrationScoresPhotosInMemoryAndSuggestsThresholds()
+    {
+        await using var db = Database();
+        // Read order: every card, then each person's photos, then the fakes.
+        var a = FaceSamples.Unit(0);
+        var b = FaceSamples.Unit(2);
+        var faces = Script(new FaceReading(1, Embedding: a), new FaceReading(1, Embedding: b),
+            new FaceReading(1, 0.5, null, 0.95, FaceSamples.Similar(a, 0.7)), new FaceReading(1, 0.5, null, 0.9, FaceSamples.Similar(a, 0.6)),
+            new FaceReading(1, 0.5, null, 0.85, FaceSamples.Similar(b, 0.65)),
+            new FaceReading(1, 0.5, null, 0.08));
+        var photo = new byte[] { 1 };
+        var result = await Thresholds(db, faces).CalibrateAsync(
+            [new CalibrationPerson("An", photo, [new("an-1.jpg", photo), new("an-2.jpg", photo)]), new CalibrationPerson("Bình", photo, [new("binh-1.jpg", photo)])],
+            [new CalibrationPhoto("man-hinh.jpg", photo)], default);
+        Assert.Equal(0.7, result.People[0].Photos[0].Genuine!.Value, 3);
+        Assert.Equal("Bình", result.People[0].Photos[0].BestImpostorOf);
+        Assert.Equal((3, 0.6), (result.Suggestion.Genuine.Count, result.Suggestion.Genuine.Min!.Value));
+        Assert.Equal(0.08, Assert.Single(result.Fakes).Live);
+        Assert.Equal(FaceCalibration.MinMatchPass, result.Suggestion.Thresholds.MatchPassAt);
+        Assert.Equal(0.25, result.Suggestion.Thresholds.MatchRejectBelow, 3);
+        Assert.Equal(FaceCalibration.MinLivePass, result.Suggestion.Thresholds.LivePassAt);
+        Assert.Equal("MODELS_MISSING", (await Assert.ThrowsAsync<ApplicationError>(() =>
+            Thresholds(db).CalibrateAsync([new CalibrationPerson("An", photo, [])], [], default))).Code);
+    }
+
     private sealed class ShiftedClock(TimeSpan shift) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + shift;
@@ -701,5 +825,43 @@ public sealed class FaceRulesTests
         var low = FaceRules.Upload(card, new FaceReading(1, 0.5, 0.35, 0.01, FaceSamples.Unit(3)), T);
         Assert.Equal(KycStatus.Pending, low.Status);
         Assert.Equal(["live-low", "match-low"], low.Flags);
+    }
+}
+
+public sealed class FaceCalibrationTests
+{
+    private static readonly FaceThresholds Defaults = new();
+
+    [Fact]
+    public void ImpostorsNeverReachApprovalAndGenuineScoresNeverFallIntoRefusal()
+    {
+        var suggestion = FaceCalibration.Suggest([0.48, 0.55, 0.62], [0.02, 0.18, 0.31], [0.92, 0.97], [0.05, 0.22], Defaults);
+        var t = suggestion.Thresholds;
+        Assert.Equal(0.41, t.MatchPassAt, 3);
+        Assert.Equal(0.36, t.MatchRejectBelow, 3);
+        Assert.Equal(FaceCalibration.MinLivePass, t.LivePassAt);
+        Assert.Equal(0.45, t.LiveRejectBelow, 3);
+        Assert.Null(t.Problem());
+        Assert.Equal((3, 0.48, 0.62), (suggestion.Genuine.Count, suggestion.Genuine.Min!.Value, suggestion.Genuine.Max!.Value));
+    }
+
+    [Fact]
+    public void OverlappingGroupsAreReportedAndLeftToTheAdmin()
+    {
+        var suggestion = FaceCalibration.Suggest([0.25, 0.6], [0.3], [], [], Defaults);
+        var t = suggestion.Thresholds;
+        Assert.Equal(0.4, t.MatchPassAt, 3);
+        Assert.Equal(0.2, t.MatchRejectBelow, 3);
+        Assert.Contains(suggestion.Notes, note => note.Contains("chưa tách được"));
+        Assert.Contains(suggestion.Notes, note => note.StartsWith("1/2 ảnh cùng người"));
+        // No live photos at all: the live thresholds stay as they are.
+        Assert.Equal((Defaults.LivePassAt, Defaults.LiveRejectBelow), (t.LivePassAt, t.LiveRejectBelow));
+    }
+
+    [Fact]
+    public void ASuggestionIsAlwaysAValidSet()
+    {
+        foreach (var (good, bad) in new (double[], double[])[] { ([0.01], [0.95]), ([], [0.99]), ([0.9], []), ([-0.2], [-0.3]) })
+            Assert.Null(FaceCalibration.Suggest(good, bad, good.Select(Math.Abs).ToArray(), bad.Select(Math.Abs).ToArray(), Defaults).Thresholds.Problem());
     }
 }

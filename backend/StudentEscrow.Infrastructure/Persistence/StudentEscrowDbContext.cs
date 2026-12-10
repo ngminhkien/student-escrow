@@ -10,6 +10,7 @@ public sealed class StudentEscrowDbContext(DbContextOptions<StudentEscrowDbConte
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<WalletLink> WalletLinks => Set<WalletLink>();
+    public DbSet<KycThresholdChange> KycThresholdChanges => Set<KycThresholdChange>();
     public DbSet<WalletChallenge> WalletChallenges => Set<WalletChallenge>();
     public DbSet<KycSubmission> KycSubmissions => Set<KycSubmission>();
     public DbSet<KycReviewLog> KycReviewLogs => Set<KycReviewLog>();
@@ -77,6 +78,14 @@ public sealed class StudentEscrowDbContext(DbContextOptions<StudentEscrowDbConte
         kyc.HasOne<User>().WithMany().HasForeignKey(entity => entity.UserId).OnDelete(DeleteBehavior.Restrict);
         kyc.HasOne<User>().WithMany().HasForeignKey(entity => entity.ReviewedByUserId).OnDelete(DeleteBehavior.Restrict);
         kyc.HasOne<WalletLink>().WithMany().HasForeignKey(entity => entity.WalletLinkId).OnDelete(DeleteBehavior.Restrict);
+
+        var thresholds = modelBuilder.Entity<KycThresholdChange>();
+        thresholds.ToTable("KycThresholdChanges");
+        thresholds.HasKey(entity => entity.Id);
+        thresholds.Property(entity => entity.Thresholds).HasMaxLength(2000).IsRequired();
+        thresholds.Property(entity => entity.Note).HasMaxLength(500);
+        thresholds.HasIndex(entity => entity.At);
+        thresholds.HasOne<User>().WithMany().HasForeignKey(entity => entity.AdminUserId).OnDelete(DeleteBehavior.Restrict);
 
         var kycLog = modelBuilder.Entity<KycReviewLog>();
         kycLog.ToTable("KycReviewLogs");

@@ -82,6 +82,47 @@ test("sign-up opens eKYC: unreadable QR asks for typed details, then the selfie 
   await expect(page.getByRole("button", { name: "Xác minh danh tính", exact: true })).toHaveCount(0);
 });
 
+test("a large phone photo of the CCCD is shrunk in the browser before it is sent", async ({ page }) => {
+  // Over 10 MB the server answers before the upload ends and the browser only reports a lost connection.
+  let body = "";
+  await rpc(page);
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/auth/register")) return route.fulfill({ status: 201, json: session("lon@example.test") });
+    if (path.endsWith("/kyc/ekyc/document")) { body = request.postDataBuffer()?.toString("latin1") ?? ""; return route.fulfill({ json: { ...draft, flags: null, qrRead: true } }); }
+    return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
+      : path.endsWith("/wallets/me") ? { linked: true, address: "0x1111111111111111111111111111111111111111", chainId: 31337, custodial: true }
+      : path.endsWith("/kyc/me") ? { status: "NOT_SUBMITTED", isMock: false, reasonCode: null, maskedStudentNumber: null }
+      : path.endsWith("/wallets/account") ? { balanceWei: "0", lockedWei: "0" }
+      : [] });
+  });
+  await page.goto("/");
+  const wide = Buffer.from(await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 4500, height: 300 });
+    const context = canvas.getContext("2d")!;
+    const gradient = context.createLinearGradient(0, 0, 4500, 0);
+    gradient.addColorStop(0, "#335"); gradient.addColorStop(1, "#ccd");
+    context.fillStyle = gradient; context.fillRect(0, 0, 4500, 300);
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), "image/png"));
+    const url = await new Promise<string>(resolve => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.readAsDataURL(blob); });
+    return url.slice(url.indexOf(",") + 1);
+  }), "base64");
+  await page.getByRole("button", { name: "Chưa có tài khoản? Đăng ký" }).click();
+  await page.getByLabel("Họ tên", { exact: true }).fill("Nguyễn Văn Thử");
+  await page.getByLabel("Email", { exact: true }).fill("lon@example.test");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  await page.getByLabel("Mặt trước (có mã QR)").setInputFiles({ name: "front.png", mimeType: "image/png", buffer: wide });
+  await page.getByLabel("Mặt sau").setInputFiles({ name: "back.png", mimeType: "image/png", buffer: wide });
+  await page.getByRole("button", { name: "Gửi ảnh CCCD", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Bước 2: Kiểm tra khuôn mặt bằng webcam" })).toBeVisible();
+  expect(body).toContain('filename="front.jpg"');
+  expect(body).toContain('filename="back.jpg"');
+  expect(body).toContain("Content-Type: image/jpeg");
+  expect(body).not.toContain("front.png");
+});
+
 test("a rejected attempt shows the Admin's reason and can be sent again; logging in does not open eKYC", async ({ page }) => {
   await rpc(page);
   await page.route("**/api/**", route => {
@@ -215,4 +256,66 @@ test("the Admin sees what the server's face models measured on each frame", asyn
   await expect(table.getByRole("row", { name: /Webcam 3: chớp mắt/ })).toContainText("0.110");
   await expect(table.getByRole("row", { name: /Webcam 3: chớp mắt/ })).toContainText("0.780");
   await expect(table.getByRole("row", { name: /Webcam 2: quay trái/ })).toContainText("0.810");
+});
+
+test("the Admin reads the rules, calibrates with the team's photos and saves new thresholds", async ({ page }) => {
+  const defaults = { matchPassAt: 0.45, matchRejectBelow: 0.2, livePassAt: 0.7, liveRejectBelow: 0.3, sameSessionAt: 0.35, frontalWithin: 0.15, turnAt: 0.12, blinkRatio: 0.7 };
+  const suggested = { ...defaults, matchPassAt: 0.38, matchRejectBelow: 0.31, livePassAt: 0.5, liveRejectBelow: 0.45 };
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+  let saved: { thresholds: typeof defaults; note: string | null } | null = null;
+  let calibrationBody = "";
+  await page.addInitScript(() => {
+    sessionStorage.setItem("escrow.session", JSON.stringify({ accessToken: "admin", expiresAt: "2099-01-01T00:00:00Z", user: { id: "a", fullName: "Admin", email: "viego.hvnh@gmail.com" } }));
+  });
+  await rpc(page);
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/admin/kyc/thresholds") && request.method() === "PUT") {
+      saved = request.postDataJSON();
+      return route.fulfill({ json: { current: saved!.thresholds, defaults, fromAdmin: true, modelsReady: true, history: [{ thresholds: saved!.thresholds, adminEmail: "viego.hvnh@gmail.com", note: saved!.note, at: "2026-12-10T03:00:00Z" }] } });
+    }
+    if (path.endsWith("/admin/kyc/thresholds")) return route.fulfill({ json: { current: defaults, defaults, fromAdmin: false, modelsReady: true, history: [] } });
+    if (path.endsWith("/admin/kyc/scores")) return route.fulfill({ json: [{ id: "s1", email: "an@example.test", method: "Webcam", status: "VERIFIED", reasonCode: null, livenessPassed: true, live: 0.96, match: 0.58, flags: null, at: "2026-12-10T02:00:00Z" }] });
+    if (path.endsWith("/admin/kyc/calibration")) {
+      calibrationBody = request.postDataBuffer()?.toString("latin1") ?? "";
+      return route.fulfill({ json: { current: defaults, fakes: [{ name: "man-hinh.png", faces: 1, live: 0.04 }],
+        people: [{ label: "An", cardFace: true, photos: [{ name: "an.png", faces: 1, live: 0.95, genuine: 0.61, bestImpostor: 0.12, bestImpostorOf: "Bình" }] },
+          { label: "Bình", cardFace: true, photos: [{ name: "binh.png", faces: 1, live: 0.9, genuine: 0.36, bestImpostor: 0.28, bestImpostorOf: "An" }] }],
+        suggestion: { thresholds: suggested, genuine: { count: 2, min: 0.36, max: 0.61, mean: 0.485 }, impostor: { count: 2, min: 0.12, max: 0.28, mean: 0.2 },
+          real: { count: 2, min: 0.9, max: 0.95, mean: 0.925 }, fake: { count: 1, min: 0.04, max: 0.04, mean: 0.04 },
+          notes: ["1/2 ảnh cùng người có điểm khớp dưới ngưỡng duyệt 0.380: sẽ chờ Admin thay vì được duyệt ngay."] } } });
+    }
+    if (path.endsWith("/admin/kyc")) return route.fulfill({ json: [] });
+    return route.fulfill({ json: path.endsWith("/health/blockchain") ? network
+      : path.endsWith("/wallets/me") ? { linked: true, address: "0x1111111111111111111111111111111111111111", chainId: 31337, custodial: true }
+      : path.endsWith("/admin/accounts") ? { accounts: [], ledgerTotalWei: "0", ledgerTotalVnd: "0", treasuryWei: "0", contractWei: "0" }
+      : path.endsWith("/wallets/account") ? { balanceWei: "0", lockedWei: "0" }
+      : [] });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quản trị", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Hiệu chỉnh ngưỡng eKYC" });
+  await expect(panel.getByText("Giá trị mặc định trong appsettings (Kyc:Face).")).toBeVisible();
+  await expect(panel.getByRole("listitem").filter({ hasText: "Duyệt ngay" })).toContainText("0.700");
+
+  await panel.getByLabel("Tên ngắn").first().fill("An");
+  await panel.getByLabel("CCCD người 1").setInputFiles({ name: "cccd-an.png", mimeType: "image/png", buffer: png });
+  await panel.getByLabel("Ảnh khuôn mặt người 1").setInputFiles({ name: "an.png", mimeType: "image/png", buffer: png });
+  await panel.getByLabel("Tên ngắn").nth(1).fill("Bình");
+  await panel.getByLabel("CCCD người 2").setInputFiles({ name: "cccd-binh.png", mimeType: "image/png", buffer: png });
+  await panel.getByLabel("Ảnh giả", { exact: true }).setInputFiles({ name: "man-hinh.png", mimeType: "image/png", buffer: png });
+  await panel.getByRole("button", { name: "Chấm điểm và đề xuất", exact: true }).click();
+  await expect(panel.getByRole("row", { name: /An an\.png/ })).toContainText("0.120 (Bình)");
+  await expect(panel.getByText(/sẽ chờ Admin thay vì được duyệt ngay/)).toBeVisible();
+  for (const field of ["label-0", "card-0", "photo-0", "label-1", "card-1", "fake"]) expect(calibrationBody).toContain(`name="${field}"`);
+
+  await panel.getByRole("button", { name: "Điền ngưỡng đề xuất vào ô trên", exact: true }).click();
+  await expect(panel.getByLabel("Duyệt ngay khi điểm khớp ≥")).toHaveValue("0.38");
+  await panel.getByRole("button", { name: "Lưu ngưỡng", exact: true }).click();
+  await expect.poll(() => saved?.thresholds.matchPassAt).toBe(0.38);
+  expect(saved!.note).toBe("Theo đề xuất hiệu chỉnh");
+  await expect(panel.getByText(/Do viego\.hvnh@gmail\.com đặt lúc/)).toBeVisible();
+  await panel.getByText(/Điểm các lượt eKYC đã chạy/).click();
+  await expect(panel.getByRole("row", { name: /an@example\.test/ })).toContainText("0.580");
 });

@@ -937,3 +937,13 @@ tr.selected { background: #f0f0f0; }
 .webcam-actions li.current { border-color: currentColor; color: inherit; font-weight: 600; }
 .webcam-actions li.done { background: #f2f7f2; color: #2f6b3a; }
 .webcam-check progress { width: 100%; max-width: 560px; }
+
+/* eKYC calibration (plan 12.5, 12d) */
+.kyc-rules { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 12px 0; }
+.kyc-rules ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.kyc-threshold-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 12px 0; }
+.kyc-threshold-grid label { display: grid; gap: 4px; }
+.kyc-threshold-grid small { font-size: 12px; }
+.kyc-person { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: end; margin: 12px 0; }
+.kyc-calibration-tool, .kyc-calibration-result, .kyc-scores { margin-top: 20px; }
+.kyc-spread { margin: 8px 0; padding-left: 20px; }

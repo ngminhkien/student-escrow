@@ -6,15 +6,22 @@ using StudentEscrow.Infrastructure.Persistence;
 
 namespace StudentEscrow.Infrastructure.Demo;
 
-public sealed record DemoResetResult(string BackupFile, IReadOnlyList<string> VerifiedWallets);
+public sealed record DemoResetResult(string BackupFile, IReadOnlyList<string> VerifiedWallets, IReadOnlyList<Guid> RemovedKycSubmissions);
 
-// A new local chain makes everything derived from the old one false. Accounts, wallets, keys and KYC do not depend on it and stay.
+// A new local chain makes everything derived from the old one false, and every demo starts from sign-up: all accounts go
+// with their wallets and KYC, except the Admin's (the account linked to the deployer wallet, Hardhat #0), whose role lives
+// on the contract and would otherwise need its key imported into MetaMask again. The Admin's thresholds and decisions stay.
 public static class DemoReset
 {
-    public static async Task<DemoResetResult> RunAsync(StudentEscrowDbContext db, CancellationToken ct)
+    public const string HardhatAdmin = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+
+    public static async Task<DemoResetResult> RunAsync(StudentEscrowDbContext db, CancellationToken ct, string adminAddress = HardhatAdmin)
     {
         var backup = await BackupAsync(db, ct);
         var onChain = await LastVerificationsAsync(db, ct);
+        var admin = adminAddress.ToLowerInvariant();
+        var keep = await db.WalletLinks.AsNoTracking().Where(link => link.Address.ToLower() == admin).Select(link => link.UserId).Distinct().ToListAsync(ct);
+        var removedKyc = await db.KycSubmissions.AsNoTracking().Where(kyc => !keep.Contains(kyc.UserId)).Select(kyc => kyc.Id).ToListAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.LedgerEntries.ExecuteDeleteAsync(ct);
         await db.LedgerAccounts.ExecuteUpdateAsync(set => set.SetProperty(account => account.BalanceWei, 0m), ct);
@@ -37,16 +44,29 @@ public static class DemoReset
         await db.Set<ChainArbiter>().ExecuteDeleteAsync(ct);
         await db.Set<ChainOrder>().ExecuteDeleteAsync(ct);
         await db.Set<ChainDeployment>().ExecuteDeleteAsync(ct);
+        // The accounts themselves. Review logs go with their submission (cascade).
+        await db.KycThresholdChanges.Where(change => !keep.Contains(change.AdminUserId)).ExecuteDeleteAsync(ct);
+        await db.KycSubmissions.Where(kyc => !keep.Contains(kyc.UserId)).ExecuteDeleteAsync(ct);
+        await db.KycReviewLogs.Where(log => log.AdminUserId != null && !keep.Contains(log.AdminUserId.Value)).ExecuteDeleteAsync(ct);
+        await db.KycSubmissions.Where(kyc => kyc.ReviewedByUserId != null && !keep.Contains(kyc.ReviewedByUserId.Value))
+            .ExecuteUpdateAsync(set => set.SetProperty(kyc => kyc.ReviewedByUserId, (Guid?)null), ct);
+        await db.WalletChallenges.Where(challenge => !keep.Contains(challenge.UserId)).ExecuteDeleteAsync(ct);
+        await db.CustodialWallets.Where(wallet => !keep.Contains(wallet.UserId)).ExecuteDeleteAsync(ct);
+        await db.WalletLinks.Where(link => !keep.Contains(link.UserId)).ExecuteDeleteAsync(ct);
+        await db.LedgerAccounts.Where(account => !keep.Contains(account.UserId)).ExecuteDeleteAsync(ct);
+        await db.Users.Where(user => !keep.Contains(user.Id)).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         var kycWallets = await (from kyc in db.KycSubmissions.AsNoTracking()
                                 join link in db.WalletLinks.AsNoTracking() on kyc.UserId equals link.UserId
                                 where kyc.Status == "VERIFIED"
                                 select link.Address).ToListAsync(ct);
         // An Admin's decision on the old chain outranks mock KYC, so a revoked wallet stays revoked.
+        // Only wallets that still belong to an account are verified again.
+        var linked = (await db.WalletLinks.AsNoTracking().Select(link => link.Address).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var wallets = kycWallets.Where(address => onChain.GetValueOrDefault(address, true))
-            .Concat(onChain.Where(item => item.Value).Select(item => item.Key))
+            .Concat(onChain.Where(item => item.Value && linked.Contains(item.Key)).Select(item => item.Key))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return new DemoResetResult(backup, wallets);
+        return new DemoResetResult(backup, wallets, removedKyc);
     }
 
     // Read from SQL because the old chain is already gone by the time the reset runs.

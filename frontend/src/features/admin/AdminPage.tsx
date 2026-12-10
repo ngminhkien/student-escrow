@@ -6,6 +6,7 @@ import { Icon } from "../../shared/ui/Icon";
 import { setKycAdmin as saveKycAdmin, setWalletVerification } from "../../services/admin";
 import AdminAccounts from "./AdminAccounts";
 import AdminKycQueue from "./AdminKycQueue";
+import AdminKycCalibration from "./AdminKycCalibration";
 import { Copyable } from "../../shared/ui/CopyButton";
 
 export interface AdminPageProps {
@@ -27,9 +28,13 @@ export default function AdminPage({ account, canSign, network, busy, run, record
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; lookupGeneration.current++; }; }, []);
   const lookupGeneration = useRef(0);
   useEffect(() => { lookupGeneration.current++; setLookup(null); }, [account, network.deploymentId, network.status]);
+  // Roles are cleared only when the wallet or chain changes. Clearing them after every action (revision) unmounted the
+  // eKYC panels and threw away what the Admin was typing; a refresh then simply confirms or updates them.
+  const roleScope = useRef("");
   useEffect(() => {
     let stopped = false;
-    setKycAdmin(false); setOwner(false);
+    const scopeKey = JSON.stringify([account, network.status, network.deploymentId]);
+    if (roleScope.current !== scopeKey) { roleScope.current = scopeKey; setKycAdmin(false); setOwner(false); }
     if (network.status !== "Ready" || !account) return;
     const refresh = async () => {
       try {
@@ -70,7 +75,7 @@ export default function AdminPage({ account, canSign, network, busy, run, record
     };
   }
   const ready = canSign && network.status === "Ready" && !busy;
-  return <>{token && kycAdmin && <AdminKycQueue token={token} busy={busy} run={run} revision={revision} />}{token && kycAdmin && <AdminAccounts token={token} busy={busy} run={run} revision={revision} custodial={!!custodial} account={account} canSign={canSign} deploymentId={network.deploymentId ?? ""} record={record} />}<section className="panel admin-panel"><div className="section-heading"><div><p className="page-eyebrow">QUẢN LÝ QUYỀN GIAO DỊCH</p><h2>Quản trị xác minh</h2><p className="muted">Tra cứu, xác minh và quản lý ví được phép tham gia giao dịch.</p></div><span className="surface-icon"><Icon name="shield" size={26} /></span></div>
+  return <>{token && kycAdmin && <AdminKycQueue token={token} busy={busy} run={run} revision={revision} />}{token && kycAdmin && <AdminKycCalibration token={token} busy={busy} run={run} />}{token && kycAdmin && <AdminAccounts token={token} busy={busy} run={run} revision={revision} custodial={!!custodial} account={account} canSign={canSign} deploymentId={network.deploymentId ?? ""} record={record} />}<section className="panel admin-panel"><div className="section-heading"><div><p className="page-eyebrow">QUẢN LÝ QUYỀN GIAO DỊCH</p><h2>Quản trị xác minh</h2><p className="muted">Tra cứu, xác minh và quản lý ví được phép tham gia giao dịch.</p></div><span className="surface-icon"><Icon name="shield" size={26} /></span></div>
     <dl className="permission-grid"><div className="permission-wallet"><dt>Ví đang chọn</dt><dd className="mono">{account ? <Copyable value={account} label="ví đang chọn" /> : "Chưa kết nối"}</dd></div><div><dt>KYC Admin</dt><dd><span className="permission-indicator" aria-hidden="true"><Icon name={kycAdmin ? "check" : "close"} size={15} /></span>{kycAdmin ? "Có" : "Không"}</dd></div><div><dt>Quản trị phân quyền</dt><dd><span className="permission-indicator" aria-hidden="true"><Icon name={owner ? "check" : "close"} size={15} /></span>{owner ? "Có" : "Không"}</dd></div></dl>
     {error && <p role="alert">{error}</p>}
     <div className="admin-target"><p className="page-eyebrow">TRA CỨU VÍ</p><label>Địa chỉ ví cần quản lý<input value={target} onChange={e => { lookupGeneration.current++; setTarget(e.target.value); setLookup(null); }} placeholder="Nhập địa chỉ ví 0x…" spellCheck={false} /></label>

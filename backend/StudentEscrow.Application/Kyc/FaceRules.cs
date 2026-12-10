@@ -25,6 +25,21 @@ public sealed class FaceThresholds
     public double TurnAt { get; set; } = 0.12;
     // A blink frame's eye opening must fall below this share of the opening seen while looking straight.
     public double BlinkRatio { get; set; } = 0.70;
+
+    // Null when usable; otherwise what is wrong, for startup checks and the Admin's calibration page.
+    public string? Problem()
+    {
+        if (MatchRejectBelow is < -1 or > 1 || MatchPassAt is < -1 or > 1) return "Điểm khớp phải trong khoảng -1 đến 1.";
+        if (MatchPassAt < MatchRejectBelow) return "Ngưỡng duyệt điểm khớp không được thấp hơn ngưỡng từ chối.";
+        if (LiveRejectBelow is < 0 or > 1 || LivePassAt is < 0 or > 1) return "Điểm người thật phải trong khoảng 0 đến 1.";
+        if (LivePassAt < LiveRejectBelow) return "Ngưỡng duyệt điểm người thật không được thấp hơn ngưỡng từ chối.";
+        if (SameSessionAt is < -1 or > 1) return "Ngưỡng cùng người trong phiên phải trong khoảng -1 đến 1.";
+        if (FrontalWithin is <= 0 or >= 0.5 || TurnAt is <= 0 or >= 0.5) return "Ngưỡng hướng mặt phải lớn hơn 0 và nhỏ hơn 0,5.";
+        if (BlinkRatio is <= 0 or >= 1) return "Tỷ lệ chớp mắt phải lớn hơn 0 và nhỏ hơn 1.";
+        return null;
+    }
+
+    public FaceThresholds Copy() => (FaceThresholds)MemberwiseClone();
 }
 
 public sealed record FaceVerdict(string Status, string? ReasonCode, bool? LivenessPassed, double? Live, double? Match,

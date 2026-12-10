@@ -113,3 +113,17 @@ export type CreateJobRequest = {
   title: string; description: string; acceptanceCriteria: string; productType: "source" | "document"; category: string;
   budgetVnd: number | null; duration: number; reviewDuration: number; durationUnit: DurationUnit;
 };
+
+// eKYC calibration (plan 12.5, 12d). Admin only.
+export type FaceThresholds = { matchPassAt: number; matchRejectBelow: number; livePassAt: number; liveRejectBelow: number;
+  sameSessionAt: number; frontalWithin: number; turnAt: number; blinkRatio: number };
+export type ThresholdState = { current: FaceThresholds; defaults: FaceThresholds; fromAdmin: boolean; modelsReady: boolean;
+  history: { thresholds: FaceThresholds; adminEmail: string | null; note: string | null; at: string }[] };
+export type ScoreSpread = { count: number; min: number | null; max: number | null; mean: number | null };
+export type CalibrationResult = {
+  people: { label: string; cardFace: boolean; photos: { name: string; faces: number; live: number | null; genuine: number | null; bestImpostor: number | null; bestImpostorOf: string | null }[] }[];
+  fakes: { name: string; faces: number; live: number | null }[];
+  suggestion: { thresholds: FaceThresholds; genuine: ScoreSpread; impostor: ScoreSpread; real: ScoreSpread; fake: ScoreSpread; notes: string[] };
+  current: FaceThresholds };
+export type KycScoreRow = { id: string; email: string; method: string | null; status: string; reasonCode: string | null; livenessPassed: boolean | null;
+  live: number | null; match: number | null; flags: string | null; at: string };

@@ -141,3 +141,14 @@ public sealed class KycReviewLog
     public string? Note { get; set; }
     public DateTimeOffset At { get; set; }
 }
+
+// Face thresholds set by an Admin from the calibration page (plan 12.5, 12d). The latest row applies; older rows stay as
+// history. With no row, appsettings Kyc:Face applies. Kept by demo-run, like KYC results.
+public sealed class KycThresholdChange
+{
+    public long Id { get; set; }
+    public string Thresholds { get; set; } = string.Empty;
+    public Guid AdminUserId { get; set; }
+    public string? Note { get; set; }
+    public DateTimeOffset At { get; set; }
+}

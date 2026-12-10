@@ -12,7 +12,7 @@ namespace StudentEscrow.Infrastructure.Kyc;
 // (option A) or an uploaded selfie (option B, never approved automatically). The face models (12c) then approve a clean
 // webcam attempt, refuse a clear failure, or leave it for an Admin with their scores. Images are deleted once decided.
 public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycImageReader reader, IKycService kyc, TimeProvider clock,
-    IFaceAnalyzer faces, KycSettings settings, ILogger<EkycService> logger)
+    IFaceAnalyzer faces, KycCalibrationService thresholds, ILogger<EkycService> logger)
 {
     public async Task<KycResponse> SubmitDocumentAsync(Guid userId, Stream? front, Stream? back, ManualCccdRequest? manual, CancellationToken ct)
     {
@@ -67,8 +67,9 @@ public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycIm
         await vault.SaveAsync(submission.Id, "selfie", image.Jpeg, ct);
         submission.SubmitFace(KycMethod.Upload, clock.GetUtcNow());
         // Option B: scores only, to help the Admin; never decided by the models.
-        var verdict = await CheckFacesAsync(submission, card => FaceRules.Upload(card, faces.Read(image.Jpeg, FaceNeeds.Live | FaceNeeds.Embedding), settings.Face), ct);
-        if (verdict is not null) Record(submission, verdict);
+        var t = await thresholds.CurrentAsync(ct);
+        var verdict = await CheckFacesAsync(submission, card => FaceRules.Upload(card, faces.Read(image.Jpeg, FaceNeeds.Live | FaceNeeds.Embedding), t), ct);
+        if (verdict is not null) Record(submission, verdict, t);
         return await SaveFaceAsync(userId, ct);
     }
 
@@ -108,8 +109,9 @@ public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycIm
         }
         if (blurry) submission.AddFlag("blurry-frames");
         var documentFlags = (submission.Flags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var t = await thresholds.CurrentAsync(ct);
         var verdict = await CheckFacesAsync(submission, card =>
-            FaceRules.Webcam(card, images.Select((image, i) => faces.Read(image, FrameNeeds(i, ticket.Actions))).ToList(), ticket.Actions, documentFlags, settings.Face), ct);
+            FaceRules.Webcam(card, images.Select((image, i) => faces.Read(image, FrameNeeds(i, ticket.Actions))).ToList(), ticket.Actions, documentFlags, t), ct);
 
         if (verdict is { Status: KycStatus.Rejected, ReasonCode: FaceRules.LivenessFailed })
         {
@@ -120,7 +122,7 @@ public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycIm
                 "Máy chủ không thấy đủ các thử thách trong khung hình (quay trái, quay phải, chớp mắt, nhìn thẳng). Làm lại bước webcam.", 422);
         }
         submission.SubmitFace(KycMethod.Webcam, now, string.Join(',', ticket.Actions));
-        if (verdict is not null) Record(submission, verdict);
+        if (verdict is not null) Record(submission, verdict, t);
         if (submission.Status == KycStatus.Pending)
             for (var i = 0; i < images.Count; i++) await vault.SaveAsync(submission.Id, $"frame-{i + 1}", images[i], ct);
         else Decided(submission, now);
@@ -155,9 +157,9 @@ public sealed class EkycService(StudentEscrowDbContext db, KycVault vault, KycIm
         }
     }
 
-    private void Record(KycSubmission submission, FaceVerdict verdict)
+    private void Record(KycSubmission submission, FaceVerdict verdict, FaceThresholds t)
     {
-        submission.RecordFaceCheck(verdict.LivenessPassed, verdict.Live, verdict.Match, settings.Face.MatchPassAt, FaceRules.ModelVersion, verdict.Report);
+        submission.RecordFaceCheck(verdict.LivenessPassed, verdict.Live, verdict.Match, t.MatchPassAt, FaceRules.ModelVersion, verdict.Report);
         foreach (var flag in verdict.Flags) submission.AddFlag(flag);
         if (verdict.Status != KycStatus.Pending) submission.Decide(verdict.Status == KycStatus.Verified, verdict.ReasonCode, null, null, clock.GetUtcNow());
     }

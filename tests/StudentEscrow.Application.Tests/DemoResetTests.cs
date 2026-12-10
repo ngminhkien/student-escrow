@@ -46,13 +46,14 @@ public sealed class DemoResetTests
     };
 
     [SqlFact]
-    public async Task ChainHistoryGoesWhileAccountsWalletsAndKycStay()
+    public async Task ChainHistoryAndEveryAccountButTheAdminsGo()
     {
         await using var db = Database();
         await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
         try
         {
+            var admin = await AddUser(db, DemoReset.HardhatAdmin, "VERIFIED");
             var verified = "0x" + new string('a', 40);
             var user = await AddUser(db, verified, "VERIFIED");
             await AddUser(db, "0x" + new string('b', 40), "REJECTED");
@@ -78,17 +79,23 @@ public sealed class DemoResetTests
                 new OrderFile { Id = Guid.NewGuid(), DraftId = draftId, UploadedBy = user, Kind = "product", FileName = "a.zip", Sha256 = "0x5", CreatedAt = now },
                 new ChatMessage { DraftId = draftId, Seq = 1, SenderUserId = user, SenderRole = "Buyer", Text = "x", CreatedAt = now },
                 new ChatReadState { DraftId = draftId, UserId = user, LastReadSeq = 1 });
+            db.AddRange(new LedgerAccount(admin, now), new KycThresholdChange { Thresholds = "{}", AdminUserId = admin, At = now });
             await db.SaveChangesAsync();
 
             var result = await DemoReset.RunAsync(db, default);
 
             Assert.Equal(DatabaseName + "_before_demo_run.bak", result.BackupFile);
-            Assert.Equal([verified, adminVerified], result.VerifiedWallets);
+            // Only the Admin's wallet is left to verify: the other accounts are gone, and an address verified on the old
+            // chain without an account is not verified again.
+            Assert.Equal([DemoReset.HardhatAdmin], result.VerifiedWallets);
+            Assert.Equal(3, result.RemovedKycSubmissions.Count);
             await using var check = Database();
-            Assert.Equal(4, await check.Users.CountAsync());
-            Assert.Equal(4, await check.WalletLinks.CountAsync());
-            Assert.Equal(3, await check.KycSubmissions.CountAsync());
-            Assert.Equal(0m, (await check.LedgerAccounts.SingleAsync(item => item.UserId == user)).BalanceWei);
+            Assert.Equal(admin, (await check.Users.SingleAsync()).Id);
+            Assert.Equal(DemoReset.HardhatAdmin, (await check.WalletLinks.SingleAsync()).Address);
+            Assert.Equal(admin, (await check.KycSubmissions.SingleAsync()).UserId);
+            Assert.Equal(admin, (await check.LedgerAccounts.SingleAsync()).UserId);
+            Assert.Equal(1, await check.KycThresholdChanges.CountAsync());
+            Assert.False(await check.CustodialWallets.AnyAsync());
             Assert.False(await check.LedgerEntries.AnyAsync());
             Assert.False(await check.DepositRequests.AnyAsync());
             Assert.False(await check.Set<ChatMessage>().AnyAsync());

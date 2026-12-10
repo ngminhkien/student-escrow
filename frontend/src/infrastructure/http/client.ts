@@ -64,7 +64,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     if (options.signal?.aborted) throw new DOMException("Yêu cầu đã được hủy.", "AbortError");
     if (timedOut) throw new ApiError(0, "TIMEOUT", "Yêu cầu quá thời gian chờ. Vui lòng thử lại.");
     if (error instanceof ApiError) throw error;
-    throw new ApiError(0, "NETWORK_ERROR", "Không kết nối được API. Kiểm tra kết nối và dịch vụ backend.");
+    throw new ApiError(0, "NETWORK_ERROR", multipart
+      ? "Không gửi được tệp lên API: tệp có thể quá lớn (ảnh tối đa 10 MB), hoặc backend chưa chạy."
+      : "Không kết nối được API. Kiểm tra kết nối và dịch vụ backend.");
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", abort);

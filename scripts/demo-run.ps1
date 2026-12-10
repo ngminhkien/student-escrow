@@ -1,8 +1,7 @@
 ﻿# Starts a demo from a brand-new chain: deploys, removes what the old chain made false from SQL, then verifies again the wallets that were verified before.
 # Each server opens in its own window. -Restart first stops whatever listens on the demo ports.
-# -Seed adds hand-test accounts and orders (blockchain/deployment/seed-test-data.ts): the API runs once with the simulated
-# payment gateway to fund them, then restarts with the normal settings.
-param([switch] $Restart, [switch] $Seed, [string] $WindowStyle = 'Normal')
+# The Hardhat node and API windows keep only their last screen, so both also log to .artifacts\logs (node.log, api.log).
+param([switch] $Restart, [string] $WindowStyle = 'Normal')
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -49,7 +48,9 @@ Write-Host '[1/5] Build API...'
 Invoke-Checked 'Build API' { & $dotnet build backend/StudentEscrow.API -v q }
 
 Write-Host '[2/5] Bật Hardhat node và deploy contract...'
-Open-Window 'Hardhat node' "$repo\blockchain" 'npm run node'
+$logs = Join-Path $repo '.artifacts\logs'
+New-Item -ItemType Directory -Force $logs | Out-Null
+Open-Window 'Hardhat node' "$repo\blockchain" "npm run node | Tee-Object -FilePath '$logs\node.log'"
 try {
     Wait-Until 'Hardhat node' 60 { (Get-NodeBlock) -ge 0 }
     if ((Get-NodeBlock) -ne 0) { throw 'Node không phải chain mới.' }
@@ -69,21 +70,7 @@ Push-Location (Join-Path $repo 'blockchain')
 try { Invoke-Checked 'Xác minh ví' { npm run demo:seed } } finally { Pop-Location }
 
 Write-Host '[5/5] Bật API và frontend...'
-# The window keeps only its last screen, so the full log also goes to a file.
-$apiLog = Join-Path $repo '.artifacts\logs\api.log'
-New-Item -ItemType Directory -Force (Split-Path -Parent $apiLog) | Out-Null
-if ($Seed) {
-    Write-Host '[5a] Tạo dữ liệu test với cổng thanh toán giả lập...'
-    Open-Window 'StudentEscrow API (seed, thanh toán giả lập)' $repo "`$env:Payments__MockEnabled = 'true'; `$env:Sepay__Enabled = 'false'; & '$PSScriptRoot\start-backend.ps1' -NoBuild"
-    try {
-        Wait-Until 'API (seed)' 120 { (Invoke-RestMethod -Uri 'http://localhost:5180/api/health/blockchain' -TimeoutSec 2).status -eq 'Ready' }
-        Push-Location (Join-Path $repo 'blockchain')
-        try { Invoke-Checked 'Tạo dữ liệu test' { npm run -s seed:test } } finally { Pop-Location }
-    } finally {
-        Stop-Port 5180
-        Start-Sleep -Seconds 2
-    }
-}
+$apiLog = Join-Path $logs 'api.log'
 # eKYC face models for the server (plan 12.5, 12c): about 290 MB the first time, then only a checksum check.
 # Not fatal: without the models every eKYC attempt simply waits for an Admin.
 try { & "$PSScriptRoot\fetch-kyc-models.ps1" } catch { Write-Warning "Không tải được mô hình eKYC: $($_.Exception.Message). eKYC sẽ chuyển mọi hồ sơ cho Admin." }
