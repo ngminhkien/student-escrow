@@ -7,6 +7,7 @@ import { setKycAdmin as saveKycAdmin, setWalletVerification } from "../../servic
 import AdminAccounts from "./AdminAccounts";
 import AdminKycQueue from "./AdminKycQueue";
 import AdminKycCalibration from "./AdminKycCalibration";
+import { AdminModeration } from "../ai/Ai";
 import { Copyable } from "../../shared/ui/CopyButton";
 
 export interface AdminPageProps {
@@ -75,7 +76,7 @@ export default function AdminPage({ account, canSign, network, busy, run, record
     };
   }
   const ready = canSign && network.status === "Ready" && !busy;
-  return <>{token && kycAdmin && <AdminKycQueue token={token} busy={busy} run={run} revision={revision} />}{token && kycAdmin && <AdminKycCalibration token={token} busy={busy} run={run} />}{token && kycAdmin && <AdminAccounts token={token} busy={busy} run={run} revision={revision} custodial={!!custodial} account={account} canSign={canSign} deploymentId={network.deploymentId ?? ""} record={record} />}<section className="panel admin-panel"><div className="section-heading"><div><p className="page-eyebrow">QUẢN LÝ QUYỀN GIAO DỊCH</p><h2>Quản trị xác minh</h2><p className="muted">Tra cứu, xác minh và quản lý ví được phép tham gia giao dịch.</p></div><span className="surface-icon"><Icon name="shield" size={26} /></span></div>
+  return <>{token && kycAdmin && <AdminKycQueue token={token} busy={busy} run={run} revision={revision} />}{token && kycAdmin && <AdminKycCalibration token={token} busy={busy} run={run} />}{token && kycAdmin && <AdminModeration token={token} />}{token && kycAdmin && <AdminAccounts token={token} busy={busy} run={run} revision={revision} custodial={!!custodial} account={account} canSign={canSign} deploymentId={network.deploymentId ?? ""} record={record} />}<section className="panel admin-panel"><div className="section-heading"><div><p className="page-eyebrow">QUẢN LÝ QUYỀN GIAO DỊCH</p><h2>Quản trị xác minh</h2><p className="muted">Tra cứu, xác minh và quản lý ví được phép tham gia giao dịch.</p></div><span className="surface-icon"><Icon name="shield" size={26} /></span></div>
     <dl className="permission-grid"><div className="permission-wallet"><dt>Ví đang chọn</dt><dd className="mono">{account ? <Copyable value={account} label="ví đang chọn" /> : "Chưa kết nối"}</dd></div><div><dt>KYC Admin</dt><dd><span className="permission-indicator" aria-hidden="true"><Icon name={kycAdmin ? "check" : "close"} size={15} /></span>{kycAdmin ? "Có" : "Không"}</dd></div><div><dt>Quản trị phân quyền</dt><dd><span className="permission-indicator" aria-hidden="true"><Icon name={owner ? "check" : "close"} size={15} /></span>{owner ? "Có" : "Không"}</dd></div></dl>
     {error && <p role="alert">{error}</p>}
     <div className="admin-target"><p className="page-eyebrow">TRA CỨU VÍ</p><label>Địa chỉ ví cần quản lý<input value={target} onChange={e => { lookupGeneration.current++; setTarget(e.target.value); setLookup(null); }} placeholder="Nhập địa chỉ ví 0x…" spellCheck={false} /></label>

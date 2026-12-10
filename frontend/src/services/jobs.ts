@@ -1,5 +1,5 @@
 import { api } from "../infrastructure/http/client";
-import type { CreateJobRequest, JobOffer, JobPost } from "../domain/types";
+import type { CreateJobRequest, JobOffer, JobPost, SellerProfile } from "../domain/types";
 
 export type JobQuery = { q?: string; productType?: string; maxBudgetVnd?: number | null; skip?: number };
 const query = (input: JobQuery) => {
@@ -25,3 +25,5 @@ export const withdrawOffer = (token: string, id: string): Promise<JobPost> => ap
 export const acceptOffer = (token: string, id: string, offerId: string, input: { acceptedTermsVersion: string; priceVnd: number; duration: number }): Promise<JobPost> =>
   api(`/jobs/${id}/offers/${offerId}/accept`, token, "POST", input);
 export const jobSettings = (token: string, signal?: AbortSignal): Promise<{ allowMinutes: boolean; openMinutes: number }> => api("/jobs/settings", token, "GET", undefined, signal);
+export const getSellerProfile = (token: string, id: string, offerId: string, signal?: AbortSignal): Promise<SellerProfile> =>
+  api(`/jobs/${encodeURIComponent(id)}/offers/${encodeURIComponent(offerId)}/seller`, token, "GET", undefined, signal);

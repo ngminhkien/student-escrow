@@ -183,7 +183,7 @@ public sealed class MlRiskModelTests
     public void CommittedModelLoadsAndRanksAnAlarmingOrderAboveACalmOne()
     {
         var model = new MlRiskModel(ModelDirectory);
-        Assert.Equal("logistic-v1", model.Version);
+        Assert.Equal("logistic-v2", model.Version);
         Assert.Equal("synthetic", model.DataSource);
         var calm = model.Predict(Calm);
         var alarming = model.Predict(Alarming);

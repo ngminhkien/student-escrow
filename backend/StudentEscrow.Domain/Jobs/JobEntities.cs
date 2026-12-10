@@ -11,6 +11,8 @@ public static class JobStatus
     public const string Closed = "Closed";
     // Nobody was picked before ExpiresAt.
     public const string Expired = "Expired";
+    // Hidden by the Admin for breaking the rules (plan 6, GĐ 13).
+    public const string Hidden = "Hidden";
 }
 
 public static class OfferStatus

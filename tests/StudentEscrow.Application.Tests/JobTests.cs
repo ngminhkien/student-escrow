@@ -145,6 +145,43 @@ public sealed class JobSqlTests
     private static async Task<string> FailsAsync(Func<Task> action) => (await Assert.ThrowsAsync<ApplicationError>(action)).Code;
 
     [SqlFact]
+    public async Task TheBuyerSeesTheSellersTrackRecordFromChainStates()
+    {
+        var world = await WorldAsync();
+        await using var db = Database();
+        var (jobs, _) = Service(db, world);
+        var post = await jobs.CreateAsync(world.Buyer, Job(), default);
+        await jobs.SubmitOfferAsync(world.Seller, post.Id, new SubmitOfferRequest { PriceVnd = 450_000, Duration = 4 }, default);
+        var offerId = (await jobs.GetAsync(world.Buyer, post.Id, default)).Offers.Single().Id;
+        var links = await db.WalletLinks.AsNoTracking().Where(link => link.UserId == world.Buyer || link.UserId == world.Seller).ToListAsync();
+        var (buyer, seller) = (links.Single(link => link.UserId == world.Buyer).Address, links.Single(link => link.UserId == world.Seller).Address);
+        var arbiter = Address();
+        var index = 0;
+        foreach (var (state, withdrawal, matches, disputed) in new[] { ("Completed", false, true, false), ("Completed", false, true, false), ("Refunded", false, true, false),
+                     ("Resolved", false, true, true), ("Funded", false, true, false), ("Cancelled", false, true, false), ("Completed", true, true, false), ("Completed", false, false, false) })
+        {
+            var draft = new OrderDraft { Id = Guid.NewGuid(), BuyerUserId = world.Buyer, DeploymentId = world.Deployment, Buyer = buyer, Seller = seller, Arbiter = arbiter,
+                AmountWei = "1000", ClientReference = Hash(), TermsHash = Hash(), DeliveryDeadline = 4102444800, ReviewWindow = 60, IsWithdrawal = withdrawal,
+                Category = "web", CreatedAt = DateTimeOffset.UtcNow.AddMinutes(index++) };
+            db.Add(draft);
+            db.Add(new ChainOrder { DeploymentId = world.Deployment, OrderId = $"p{index}{Guid.NewGuid():N}"[..20], ClientReference = draft.ClientReference, Buyer = buyer,
+                Seller = seller, Arbiter = arbiter, AmountWei = "1000", TermsHash = matches ? draft.TermsHash : Hash(), DeliveryDeadline = 4102444800, ReviewWindow = 60, State = state });
+            if (disputed) db.Add(new DisputeCase { Id = Guid.NewGuid(), DraftId = draft.Id, OpenedByUserId = world.Buyer, OpenedByRole = "Buyer", Reason = "other", Detail = "x", CreatedAt = DateTimeOffset.UtcNow });
+        }
+        await db.SaveChangesAsync();
+
+        var profile = await jobs.SellerProfileAsync(world.Buyer, post.Id, offerId, default);
+        Assert.Equal(("User 1", true), (profile.FullName, profile.KycVerified));
+        // The withdrawal and the order whose terms do not match the chain are left out.
+        Assert.Equal((6, 2, 1, 1, 1, 1), (profile.Orders, profile.Completed, profile.Disputed, profile.Refunded, profile.Cancelled, profile.Active));
+        Assert.Equal(50, profile.CompletionPercent);
+        Assert.Equal("2000", profile.CompletedVolumeWei);
+        Assert.Equal(["Resolved", "Refunded", "Completed", "Completed"], profile.Recent.Select(item => item.State));
+        Assert.Equal("JOB_NOT_FOUND", await FailsAsync(() => jobs.SellerProfileAsync(world.Seller, post.Id, offerId, default)));
+        Assert.Equal("OFFER_NOT_FOUND", await FailsAsync(() => jobs.SellerProfileAsync(world.Buyer, post.Id, Guid.NewGuid(), default)));
+    }
+
+    [SqlFact]
     public async Task OffersArePrivateToTheBuyerAndTheirSeller()
     {
         var world = await WorldAsync();

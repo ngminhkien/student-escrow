@@ -4,6 +4,7 @@ import { errorMessage } from "../../wallet";
 import { date } from "../../domain/rules";
 import type { DisputeDossier } from "../../domain/types";
 import Money from "../../shared/ui/Money";
+import { DisputeSummaryPanel } from "../ai/Ai";
 
 const when = (value: string) => new Date(value).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
 const kindText: Record<string, string> = { product: "Sản phẩm", evidence: "Bằng chứng" };
@@ -26,6 +27,7 @@ export default function OrderDossier({ token, orderId, revision }: { token: stri
   }, [token, orderId, revision]);
   return <section className="order-dossier" aria-label="Hồ sơ tranh chấp">
     <h3>Hồ sơ tranh chấp</h3>
+    <DisputeSummaryPanel token={token} orderId={orderId} />
     {error && <p className="small muted" role="status">Chưa tải được hồ sơ: {error}</p>}
     {!error && !dossier && <p className="small muted">Đang tải hồ sơ…</p>}
     {dossier && <>

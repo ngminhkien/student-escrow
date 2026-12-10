@@ -31,6 +31,10 @@ public sealed class JobsController(JobService jobs, JobSettings settings) : Auth
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<JobResponse>> Get(Guid id, CancellationToken ct) => Ok(await jobs.GetAsync(CurrentUserId, id, ct));
 
+    [HttpGet("{id:guid}/offers/{offerId:guid}/seller")]
+    public async Task<ActionResult<SellerProfileResponse>> SellerProfile(Guid id, Guid offerId, CancellationToken ct) =>
+        Ok(await jobs.SellerProfileAsync(CurrentUserId, id, offerId, ct));
+
     [HttpPost]
     public async Task<ActionResult<JobResponse>> Create(CreateJobRequest request, CancellationToken ct)
     {

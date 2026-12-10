@@ -16,7 +16,7 @@ public sealed class RiskSettings
 // Shared with the training console: pipeline column names are these property names.
 public sealed class RiskModelInput
 {
-    public float AmountEth { get; set; }
+    public float AmountVnd { get; set; }
     public float BuyerAccountAgeDays { get; set; }
     public float SellerAccountAgeDays { get; set; }
     public float SellerPriorFundedCount { get; set; }
@@ -29,7 +29,7 @@ public sealed class RiskModelInput
 
     public static RiskModelInput From(RiskFeatures f, bool label = false) => new()
     {
-        AmountEth = (float)f.AmountEth,
+        AmountVnd = (float)f.AmountVnd,
         BuyerAccountAgeDays = (float)f.BuyerAccountAgeDays,
         SellerAccountAgeDays = (float)f.SellerAccountAgeDays,
         SellerPriorFundedCount = f.SellerPriorFundedCount,

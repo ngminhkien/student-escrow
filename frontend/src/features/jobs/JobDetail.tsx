@@ -9,6 +9,7 @@ import { categoryLabel } from "../../domain/analytics";
 import StandardTermsPanel, { useStandardTerms } from "../orders/StandardTermsPanel";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Icon } from "../../shared/ui/Icon";
+import SellerProfileCard from "./SellerProfileCard";
 
 export type JobDetailProps = {
   token: string; id: string; busy: boolean; run: RunAction; revision: number;
@@ -58,6 +59,7 @@ export default function JobDetail({ token, id, busy, run, revision, onBack, onOp
 
 function BuyerOffers({ job, token, busy, run, onChanged, onOpenOrder }: { job: JobPost; token: string; busy: boolean; run: RunAction; onChanged: (job: JobPost) => void; onOpenOrder: (id: string) => void }) {
   const [picking, setPicking] = useState<JobOffer | null>(null);
+  const [profileOf, setProfileOf] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const standard = useStandardTerms(token);
   const open = job.status === "Open";
@@ -79,6 +81,8 @@ function BuyerOffers({ job, token, busy, run, onChanged, onOpenOrder }: { job: J
       <p className="offer-price"><strong>{formatPrice(offer.priceVnd)}</strong> · {durationText(offer.duration, offer.durationUnit)}
         {offer.overBudget && <span className="over-budget" data-testid="over-budget">Vượt ngân sách</span>}</p>
       {offer.message && <p className="pre-wrap">{offer.message}</p>}
+      <button type="button" className="secondary compact-button" aria-expanded={profileOf === offer.id} onClick={() => setProfileOf(value => value === offer.id ? null : offer.id)}>{profileOf === offer.id ? "Ẩn hồ sơ Seller" : "Xem hồ sơ Seller"}</button>
+      {profileOf === offer.id && <SellerProfileCard token={token} jobId={job.id} offerId={offer.id} />}
       {open && offer.status === "Pending" && <button disabled={busy} onClick={() => { setPicking(offer); setAgreed(false); }}>Chọn đề xuất này</button>}
       {offer.status === "Accepted" && offer.draftId && <button className="secondary" onClick={() => onOpenOrder(offer.draftId!)}>Mở đơn</button>}
     </li>)}</ul>}

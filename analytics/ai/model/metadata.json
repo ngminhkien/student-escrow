@@ -1,8 +1,8 @@
 {
-  "modelVersion": "logistic-v1",
-  "featureVersion": "v1",
+  "modelVersion": "logistic-v2",
+  "featureVersion": "v2",
   "featureNames": [
-    "AmountEth",
+    "AmountVnd",
     "BuyerAccountAgeDays",
     "SellerAccountAgeDays",
     "SellerPriorFundedCount",
@@ -12,9 +12,9 @@
     "AmountToSellerHistoricalMean",
     "SellerHistoryMissing"
   ],
-  "modelSha256": "5d703790666389294228d96ac84a16fd939cfa20827bd4dee9b82f541602775c",
+  "modelSha256": "85d1a3cf23c401c402ea3d0c84f495c5c56e5fad6a2b57044b33a4f7c426734b",
   "dataSource": "synthetic",
-  "trainedAt": "2026-11-05T10:32:30.0551668+00:00",
+  "trainedAt": "2026-12-10T15:01:16.5302254+00:00",
   "seed": 20261105,
   "mlNetVersion": "1.0.0.0",
   "trainer": "SdcaLogisticRegression",

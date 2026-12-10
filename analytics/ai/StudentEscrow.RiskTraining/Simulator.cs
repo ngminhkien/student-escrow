@@ -11,7 +11,7 @@ public sealed record SimulatedOrder(string Id, string Split, string Buyer, strin
     DateTimeOffset CreatedAt, DateTimeOffset FundedAt, DateTimeOffset? DeliveredAt, DateTimeOffset SettledAt, bool EverDisputed,
     BigInteger BuyerRefundWei, BigInteger SellerGrossWei, string Result, RiskFeatures Features, bool RiskLabel)
 {
-    public double AmountEth => (double)AmountWei / RiskFeatureBuilder.WeiPerEth;
+    public double AmountVnd => RiskFeatureBuilder.VndOf(AmountWei);
 }
 
 // Invented marketplace behaviour, not a model of real fraud. Everything the report says about the model is about this process.
@@ -50,7 +50,8 @@ public static class Simulator
         var persona = Pick(random, Personas, item => item.Share);
         var risky = persona.Name == "risky";
         var createdAt = risky ? Start.AddDays(Uniform(random, -10, HorizonDays - 20)) : Start.AddDays(-Uniform(random, 5, 400));
-        var typicalVnd = 1_200_000 * Math.Exp(Gaussian(random) * 0.5);
+        // GĐ 9: demo amounts (top-ups up to 500.000 ₫, Admin credits up to 10 triệu ₫), so a typical order is about 150.000 ₫.
+        var typicalVnd = 150_000 * Math.Exp(Gaussian(random) * 0.5);
         var count = risky ? random.Next(4, 22) : persona.Name == "careless" ? random.Next(2, 16) : random.Next(1, 14);
         var from = createdAt > Start ? createdAt : Start;
         // Risky Sellers are active in a short burst; the others spread orders over the whole period.
@@ -62,16 +63,16 @@ public static class Simulator
         {
             var spike = random.NextDouble() < (risky ? 0.25 : 0.04);
             var vnd = typicalVnd * Math.Exp(Gaussian(random) * 0.35) * (spike ? Uniform(random, 3.5, 8) : 1);
-            var amountWei = new BigInteger(Math.Clamp(Math.Round(vnd / 10_000) * 10_000, 10_000, 50_000_000)) * ExchangeRate.WeiPerVnd;
-            var amountEth = (double)amountWei / RiskFeatureBuilder.WeiPerEth;
+            var amountWei = new BigInteger(Math.Clamp(Math.Round(vnd / 1_000) * 1_000, 1_000, 10_000_000)) * ExchangeRate.WeiPerVnd;
+            var amountVnd = RiskFeatureBuilder.VndOf(amountWei);
             var buyer = buyers[random.Next(buyers.Length)];
-            var features = RiskFeatureBuilder.Build(amountEth, buyer.CreatedAt, createdAt, history, fundedAt);
+            var features = RiskFeatureBuilder.Build(amountVnd, buyer.CreatedAt, createdAt, history, fundedAt);
 
             var chance = Sigmoid(persona.Logit + (spike ? 1.0 : 0) + ((fundedAt - createdAt).TotalDays < 7 ? 0.6 : 0) + Gaussian(random) * 0.6);
             var bad = random.NextDouble() < chance;
             var order = Outcome(random, split, ++number, seller, buyer.Id, persona.Name, amountWei, fundedAt, bad, features);
             result.Add(order);
-            history.Add(new SellerOrderFact(amountEth, fundedAt, order.EverDisputed ? order.FundedAt.AddDays(1) : null,
+            history.Add(new SellerOrderFact(amountVnd, fundedAt, order.EverDisputed ? order.FundedAt.AddDays(1) : null,
                 order.BuyerRefundWei == amountWei ? order.SettledAt : null));
         }
         return result;
@@ -133,7 +134,7 @@ public static class Simulator
     }
 
     private static IEnumerable<string> FeatureCells(RiskFeatures f) =>
-        new[] { f.AmountEth, f.BuyerAccountAgeDays, f.SellerAccountAgeDays, f.SellerPriorFundedCount, f.SellerPriorDisputeRate, f.SellerPriorRefundRate,
+        new[] { f.AmountVnd, f.BuyerAccountAgeDays, f.SellerAccountAgeDays, f.SellerPriorFundedCount, f.SellerPriorDisputeRate, f.SellerPriorRefundRate,
             f.SellerOrdersLast7Days, f.AmountToSellerHistoricalMean, f.SellerHistoryMissing ? 1 : 0 }.Select(value => value.ToString("R", CultureInfo.InvariantCulture));
     private static string Time(DateTimeOffset? value) => value?.ToString("O", CultureInfo.InvariantCulture) ?? "";
     private static double Sigmoid(double value) => 1 / (1 + Math.Exp(-value));

@@ -1,4 +1,3 @@
-using System.Numerics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -21,7 +20,7 @@ public sealed class RiskService(StudentEscrowDbContext db, IRiskModel model, Tim
         var now = clock.GetUtcNow();
         try
         {
-            var features = await FeaturesAsync(draft, now, ct);
+            var features = Features(draft, await ChainHistory.LoadAsync(db, draft.DeploymentId, ct), await ChainHistory.AccountCreationByWalletAsync(db, ct), now);
             var response = RiskEvaluator.Evaluate(features, model, now);
             await RecordAsync(draft.Id, response, features, ct);
             return response;
@@ -33,10 +32,40 @@ public sealed class RiskService(StudentEscrowDbContext db, IRiskModel model, Tim
         }
     }
 
-    private async Task<RiskFeatures> FeaturesAsync(OrderDraft draft, DateTimeOffset now, CancellationToken ct)
+    // GĐ 9: the Admin's order list. Chain history and accounts are loaded once for the whole page.
+    public async Task<IReadOnlyDictionary<Guid, RiskResponse>> AssessManyAsync(IReadOnlyCollection<Guid> draftIds, CancellationToken ct)
     {
-        var history = await ChainHistory.LoadAsync(db, draft.DeploymentId, ct);
+        var ids = draftIds.Distinct().Take(MaxBatch).ToList();
+        var drafts = await db.Set<OrderDraft>().AsNoTracking().Where(item => ids.Contains(item.Id) && !item.IsWithdrawal).ToListAsync(ct);
+        var now = clock.GetUtcNow();
         var accounts = await ChainHistory.AccountCreationByWalletAsync(db, ct);
+        var result = new Dictionary<Guid, RiskResponse>();
+        foreach (var group in drafts.GroupBy(item => item.DeploymentId))
+        {
+            var history = await ChainHistory.LoadAsync(db, group.Key, ct);
+            foreach (var draft in group)
+            {
+                try
+                {
+                    var features = Features(draft, history, accounts, now);
+                    var response = RiskEvaluator.Evaluate(features, model, now);
+                    await RecordAsync(draft.Id, response, features, ct);
+                    result[draft.Id] = response;
+                }
+                catch (Exception exception) when (exception is not ApplicationError && !ct.IsCancellationRequested)
+                {
+                    logger.LogWarning(exception, "Could not evaluate risk for order {OrderId}.", draft.Id);
+                    result[draft.Id] = RiskEvaluator.Unavailable(now);
+                }
+            }
+        }
+        return result;
+    }
+
+    public const int MaxBatch = 100;
+
+    private static RiskFeatures Features(OrderDraft draft, IReadOnlyList<ChainOrderFacts> history, Dictionary<string, DateTimeOffset> accounts, DateTimeOffset now)
+    {
         var seller = draft.Seller.ToLowerInvariant();
         var buyer = draft.Buyer.ToLowerInvariant();
         // A local chain can be moved ahead of the wall clock, and what it already recorded has happened.
@@ -45,7 +74,7 @@ public sealed class RiskService(StudentEscrowDbContext db, IRiskModel model, Tim
         var others = history.Where(item => item.Order.Seller.Equals(seller, StringComparison.OrdinalIgnoreCase)
                 && !(item.Order.ClientReference == draft.ClientReference && item.Order.Buyer.Equals(buyer, StringComparison.OrdinalIgnoreCase)))
             .Select(item => item.ToFact()).OfType<SellerOrderFact>();
-        return RiskFeatureBuilder.Build((double)BigInteger.Parse(draft.AmountWei) / RiskFeatureBuilder.WeiPerEth,
+        return RiskFeatureBuilder.Build(RiskFeatureBuilder.VndOf(draft.AmountWei),
             accounts.TryGetValue(buyer, out var buyerAt) ? buyerAt : null, accounts.TryGetValue(seller, out var sellerAt) ? sellerAt : null, others, asOf);
     }
 

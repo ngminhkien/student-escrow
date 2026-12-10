@@ -7,6 +7,7 @@ import { formatEthAmount, formatVnd, vndToWei } from "../../domain/money";
 import { assertWallet, errorMessage, pendingTimestamp } from "../../wallet";
 import type { Arbiter, MilestoneRequest, PartyLookup } from "../../domain/types";
 import { LICENSES } from "./OrderContract";
+import { AiCriteriaButton } from "../ai/Ai";
 import type { OrdersProps } from "./types";
 import StandardTermsPanel, { useStandardTerms } from "./StandardTermsPanel";
 import { Copyable } from "../../shared/ui/CopyButton";
@@ -27,6 +28,7 @@ export default function DraftForm({ session, account, network, canSign, busy, ru
   const [productType, setProductType] = useState<ProductType>("source");
   // GĐ 11: hold back 10% for the warranty, or split into up to three milestones (not both).
   const [warranty, setWarranty] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const [milestones, setMilestones] = useState<{ description: string; criteria: string; amount: string; deadline: string }[]>([]);
   const standard = useStandardTerms(session.accessToken);
   let exactAmount = "Chưa hợp lệ";
@@ -103,7 +105,7 @@ export default function DraftForm({ session, account, network, canSign, busy, ru
       } catch (failure) { if (mounted.current && liveScope.current === scope) setFormError(errorMessage(failure)); throw failure; }
     });
   }
-  return <form className="draft-form" onSubmit={submit}><h3>Bản nháp mới</h3><p>Sau khi lưu, nội dung đơn không sửa được. Seller xem và chấp nhận điều khoản trước khi bạn ký quỹ.</p>
+  return <form ref={form} className="draft-form" onSubmit={submit}><h3>Bản nháp mới</h3><p>Sau khi lưu, nội dung đơn không sửa được. Seller xem và chấp nhận điều khoản trước khi bạn ký quỹ.</p>
     <div className="grid"><div className="party-lookup"><label>Email Seller<input name="sellerEmail" type="email" required autoComplete="off" value={sellerEmail} onChange={event => { setSellerEmail(event.target.value); setSeller(null); setLookupError(""); lookupId.current++; setLooking(false); }} onBlur={() => { if (!seller) void lookup(); }} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void lookup(); } }} placeholder="Email tài khoản của Seller" /></label>
         <button type="button" className="secondary" disabled={looking || !sellerEmail.trim()} onClick={() => void lookup()}>{looking ? "Đang tìm…" : "Tìm Seller"}</button>
         {seller && <p className="party-found" role="status"><strong>{seller.fullName}</strong> · {seller.maskedEmail}<br /><Copyable className="small" value={seller.address} label="ví Seller" /></p>}
@@ -115,6 +117,9 @@ export default function DraftForm({ session, account, network, canSign, busy, ru
     <label>Loại dịch vụ<select name="category" required defaultValue="design">{ORDER_CATEGORIES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
     <label>Nội dung công việc<textarea name="description" required maxLength={4000} placeholder="Thiết kế và lập trình landing page…" /></label>
     <label>Tiêu chí nghiệm thu<textarea key={productType} name="criteria" required maxLength={4000} defaultValue={CRITERIA_TEMPLATES[productType]} rows={5} /></label>
+    <AiCriteriaButton token={session.accessToken} read={() => { const data = new FormData(form.current!); const description = String(data.get("description") ?? "");
+      return { title: description.split(/\r?\n/)[0], description, productType, category: String(data.get("category") ?? "") }; }}
+      apply={text => { const box = form.current?.elements.namedItem("criteria"); if (box instanceof HTMLTextAreaElement) box.value = text; }} />
     <div className="grid three"><label>Số tiền (VND)<input name="amount" inputMode="numeric" required value={amount} onChange={event => setAmount(event.target.value)} /></label>
       <label>Hạn giao (giờ máy bạn)<input name="deadline" type="datetime-local" required defaultValue={localDate} /></label>
       <label>Thời gian phản hồi (giây)<input name="review" type="number" required min={1} max={31536000} step={1} defaultValue={300} /></label></div>

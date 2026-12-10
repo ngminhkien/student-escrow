@@ -31,11 +31,11 @@ Toàn bộ dữ liệu huấn luyện do `Simulator.cs` sinh ra, **không có d�
 
 Vì vậy nhãn không phải công thức tính từ đặc trưng, nhưng vẫn do nhóm tự đặt ra. Các hệ số này được chọn tùy ý, không dựa trên số liệu thực tế.
 
-## Đặc trưng (`featureVersion = v1`)
+## Đặc trưng (`featureVersion = v2`, từ GĐ 9)
 
 | Đặc trưng | Ý nghĩa |
 |---|---|
-| `AmountEth` | Số tiền đơn, chỉ đổi sang số thực để đưa vào mô hình |
+| `AmountVnd` | Số tiền đơn theo VND (v1 dùng `AmountEth` theo tỷ giá cũ; mô hình v1 bị API từ chối). Dữ liệu giả lập dùng khoảng tiền demo: đơn điển hình khoảng 150.000 ₫, tối đa 10 triệu ₫ |
 | `BuyerAccountAgeDays`, `SellerAccountAgeDays` | Tuổi tài khoản; không tìm thấy tài khoản thì tính là 0 ngày |
 | `SellerPriorFundedCount` | Số đơn khác của Seller đã ký quỹ trước thời điểm chấm |
 | `SellerPriorDisputeRate`, `SellerPriorRefundRate` | Tỷ lệ tranh chấp và hoàn toàn bộ đã xảy ra trước thời điểm chấm; mẫu số 0 thì bằng 0 |
@@ -84,7 +84,7 @@ Tài khoản Seller dưới 7 ngày +20. Tranh chấp trên 20% +25, hoàn tiề
 
 ```json
 { "score": 95, "level": "HIGH", "reasons": ["..."], "reasonSource": "rule-based", "scoringSource": "ml",
-  "modelVersion": "logistic-v1", "featureVersion": "v1", "evaluatedAt": "...", "dataSource": "synthetic" }
+  "modelVersion": "logistic-v2", "featureVersion": "v2", "evaluatedAt": "...", "dataSource": "synthetic" }
 ```
 
 | `scoringSource` | Khi nào |

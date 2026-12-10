@@ -197,6 +197,20 @@ Cần chạy lại `demo-run.ps1 -Restart` để có migration và điều kho�
 - [ ] **Tổng tiền lẻ:** tick bảo hành với 100.500 ₫: bị từ chối (cần bội số 1.000 ₫).
 - [ ] **Chia mốc:** Buyer 1 tạo đơn E, bấm "Thêm mốc" hai lần, nhập nội dung, tiền, hạn tăng dần. Danh sách có ba đơn ("Mốc 1 của đơn chia mốc", "Mốc 2 của đơn #…", "Mốc 3 của đơn #…"), mỗi đơn ký quỹ và bàn giao riêng, chat chung một phòng. Đặt hạn mốc 2 sớm hơn mốc 1: bị từ chối. Khi đã thêm mốc, ô giữ lại bảo hành bị khoá.
 
+- [ ] **Hồ sơ Seller (GĐ 8):** Buyer 2 đăng một yêu cầu trên Sàn, Seller 1 gửi đề xuất. Buyer 2 mở yêu cầu, bấm "Xem hồ sơ Seller" ở đề xuất của Seller 1: thấy "Đã xác minh danh tính", số đơn hoàn thành và tỷ lệ hoàn thành khớp với các đơn C, D, E vừa làm. Seller 1 không có nút này.
+
+---
+
+## 4c. GĐ 13 (AI) và GĐ 9 (rủi ro v2) (thêm 10/12)
+
+Cần khoá Gemini trong `appsettings.Local.json` (xem README mục "AI"). Không có khoá thì kiểm tra rằng không có nút AI nào, rồi bỏ qua các bước AI.
+
+- [ ] **Gợi ý tiêu chí:** Buyer 2 mở Sàn → Đăng yêu cầu, nhập tiêu đề và mô tả (thử thêm một số điện thoại và email vào mô tả) → "Gợi ý tiêu chí bằng AI". Ô tiêu chí được điền 4–8 dòng, sửa được trước khi đăng.
+- [ ] **Tóm tắt tranh chấp:** với đơn đang tranh chấp (mục 3), Admin mở đơn → Hồ sơ tranh chấp → "Tóm tắt tranh chấp". Có tóm tắt, ý từng bên, câu nên hỏi; không có tỷ lệ chia tiền; không có tên thật, email hay số điện thoại nào trong tóm tắt.
+- [ ] **Kiểm duyệt:** Buyer 2 đăng một yêu cầu "Làm hộ bài thi cuối kỳ môn X tối nay". Admin → Quản trị → "Kiểm tra bằng AI": yêu cầu bị đánh dấu. Bấm "Ẩn yêu cầu này": Seller 1 tải lại Sàn không còn thấy; Buyer 2 thấy trạng thái "Admin đã ẩn".
+- [ ] **Hết hạn mức hoặc mất mạng:** tắt mạng rồi bấm một nút AI: báo lỗi rõ ràng, các chức năng khác vẫn chạy.
+- [ ] **Rủi ro v2:** Admin → Phân xử: danh sách đơn có cột "Rủi ro" và bộ lọc "Mức rủi ro (tham khảo)". Buyer, Seller không thấy cột này.
+
 ---
 
 ## 5. Sau khi test

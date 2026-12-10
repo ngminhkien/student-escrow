@@ -8,6 +8,9 @@ import { useChatUnread } from "./useOrderChat";
 import OrderDetail from "./OrderDetail";
 import { sameAddress } from "../../domain/rules";
 import { Icon } from "../../shared/ui/Icon";
+import { isAdminAccount } from "../../domain/access";
+import { getOrderRisks } from "../../services/analytics";
+import type { OrderRisk } from "../../domain/analytics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default function OrdersPage(props: OrdersProps) {
   const [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("order") ?? "");
@@ -25,6 +28,17 @@ export default function OrdersPage(props: OrdersProps) {
   const roleOrders = orders.rows.filter(row => sameAddress(props.account, row.draft[workspace]));
   // What is waiting for a ruling comes first.
   const visibleOrders = workspace === "arbiter" ? [...roleOrders.filter(isDisputed), ...roleOrders.filter(row => !isDisputed(row))] : roleOrders;
+  // GĐ 9: risk levels beside each order, for the Admin only. Advisory; a failure just leaves the column empty.
+  const admin = isAdminAccount(props.session);
+  const [risks, setRisks] = useState<Record<string, OrderRisk>>({});
+  const riskKey = admin ? visibleOrders.filter(row => !row.draft.isWithdrawal).slice(0, 100).map(row => `${row.draft.id}:${row.chain?.state ?? ""}`).join(",") : "";
+  useEffect(() => {
+    if (!riskKey) { setRisks({}); return; }
+    const controller = new AbortController();
+    getOrderRisks(props.session.accessToken, riskKey.split(",").map(item => item.split(":")[0]), controller.signal)
+      .then(value => { if (value && typeof value === "object") setRisks(value); }).catch(() => { if (!controller.signal.aborted) setRisks({}); });
+    return () => controller.abort();
+  }, [props.session.accessToken, riskKey]);
   function choose(id: string, create = false) {
     if (!selected && !showCreate) listScroll.current = window.scrollY;
     if (id) setWorkspaceChoice(null);
@@ -51,7 +65,7 @@ export default function OrdersPage(props: OrdersProps) {
         {orders.error && <p className="banner" role="alert">{orders.error} <button className="secondary" onClick={orders.refresh}>Thử lại</button></p>}
         {orders.loading && <p role="status">Đang tải đơn…</p>}
         {!orders.loading && !orders.error && !visibleOrders.length && <div className="empty-state"><Icon name="orders" size={28} /><h3>{workspace === "seller" ? "Chưa có đơn bán" : workspace === "arbiter" ? "Chưa có đơn nào chọn bạn làm Arbiter" : "Chưa có đơn hàng"}</h3></div>}
-        {!!visibleOrders.length && <OrderList orders={visibleOrders} account={props.account} selected={selected} choose={choose} unread={unread} />}
+        {!!visibleOrders.length && <OrderList orders={visibleOrders} account={props.account} selected={selected} choose={choose} unread={unread} risks={admin ? risks : undefined} />}
         {orders.hasMore && <button className="secondary" disabled={orders.loading} onClick={orders.more}>Xem thêm 50 đơn</button>}
         <details><summary>Mở bằng mã đơn</summary><form className="inline-form" onSubmit={event => { event.preventDefault(); const id = String(new FormData(event.currentTarget).get("id") ?? "").trim(); if (uuid.test(id)) choose(id); else setOpenError("Mã đơn phải là UUID hợp lệ của bản nháp."); }}><label>Mã bản nháp<input name="id" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" aria-invalid={!!openError} aria-describedby="open-order-error" /></label><button className="secondary">Mở mã đơn</button></form><p id="open-order-error" role={openError ? "alert" : undefined}>{openError}</p></details>
       </section>

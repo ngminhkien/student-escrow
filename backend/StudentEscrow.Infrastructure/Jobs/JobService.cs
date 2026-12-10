@@ -4,6 +4,7 @@ using StudentEscrow.Application.Jobs;
 using StudentEscrow.Application.Orders;
 using StudentEscrow.Application.Wallets;
 using StudentEscrow.Domain.Jobs;
+using StudentEscrow.Domain.Kyc;
 using StudentEscrow.Domain.Orders;
 using StudentEscrow.Domain.Wallets;
 using StudentEscrow.Infrastructure.Orders;
@@ -229,6 +230,7 @@ public sealed class JobService(StudentEscrowDbContext db, IOrderService orders, 
     {
         JobStatus.Assigned => "Yêu cầu đã chọn được Seller.",
         JobStatus.Expired => "Yêu cầu đã hết hạn nhận đề xuất.",
+        JobStatus.Hidden => "Yêu cầu đã bị Admin ẩn vì vi phạm quy định.",
         _ => "Yêu cầu đã đóng."
     }, 409);
 
@@ -264,6 +266,26 @@ public sealed class JobService(StudentEscrowDbContext db, IOrderService orders, 
                 post.BudgetVnd, post.Duration, post.ReviewDuration, post.DurationUnit, post.Status, post.CreatedAt, post.ExpiresAt,
                 names.GetValueOrDefault(post.BuyerUserId, ""), mine, counts.GetValueOrDefault(post.Id), myOffer, draftId, offers);
         }).ToList();
+    }
+
+    // Only the Buyer of the request sees the profiles of the Sellers who offered on it.
+    public async Task<SellerProfileResponse> SellerProfileAsync(Guid userId, Guid id, Guid offerId, CancellationToken ct)
+    {
+        var post = await db.Set<JobPost>().AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, ct) ?? throw Missing();
+        if (post.BuyerUserId != userId) throw Missing();
+        var sellerId = await db.Set<JobOffer>().AsNoTracking().Where(item => item.Id == offerId && item.JobPostId == id).Select(item => (Guid?)item.SellerUserId)
+            .SingleOrDefaultAsync(ct) ?? throw new ApplicationError("OFFER_NOT_FOUND", "Không tìm thấy đề xuất.", 404);
+        var user = await db.Users.AsNoTracking().Where(item => item.Id == sellerId).Select(item => new { item.FullName, item.CreatedAt }).SingleAsync(ct);
+        var verified = await db.KycSubmissions.AsNoTracking().AnyAsync(item => item.UserId == sellerId && item.Status == KycStatus.Verified, ct);
+        var address = await db.WalletLinks.AsNoTracking().Where(item => item.UserId == sellerId).Select(item => item.Address).SingleOrDefaultAsync(ct);
+        var rows = address is null ? [] : await (from draft in db.Set<OrderDraft>().AsNoTracking()
+                                                 join order in db.Set<ChainOrder>().AsNoTracking()
+                                                     on new { draft.DeploymentId, draft.Buyer, draft.ClientReference } equals new { order.DeploymentId, order.Buyer, order.ClientReference }
+                                                 where draft.Seller == address && !draft.IsWithdrawal && order.TermsHash == draft.TermsHash
+                                                 select new { order.State, Disputed = db.Set<DisputeCase>().Any(item => item.DraftId == draft.Id), draft.AmountWei,
+                                                     draft.Category, draft.ProductType, draft.CreatedAt }).ToListAsync(ct);
+        return SellerStats.Build(user.FullName, user.CreatedAt, verified,
+            rows.ConvertAll(row => (row.State, row.Disputed, row.AmountWei, (string?)row.Category, (string?)row.ProductType, row.CreatedAt)));
     }
 
     private static OfferResponse ToResponse(JobOffer offer, JobPost post, IReadOnlyDictionary<Guid, string> names) =>

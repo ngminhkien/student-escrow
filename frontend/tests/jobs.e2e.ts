@@ -23,7 +23,7 @@ function job(mine: boolean, offers: Offer[], extra: Record<string, unknown> = {}
 const offer = (id: string, sellerName: string, priceVnd: number, status = "Pending"): Offer => ({ id, jobPostId: "job-1", jobTitle: "Slide bảo vệ", jobStatus: "Open", sellerName,
   priceVnd, duration: 4, durationUnit: "days", message: "Làm trong 4 ngày", status, overBudget: priceVnd > 400000, createdAt: "2026-11-07T00:00:00Z", updatedAt: "2026-11-07T00:00:00Z", draftId: null });
 
-async function fixture(page: Page, options: { mine: boolean; email?: string; allowMinutes?: boolean }) {
+async function fixture(page: Page, options: { mine: boolean; email?: string; allowMinutes?: boolean; ai?: boolean }) {
   const posted: { path: string; method: string; body: unknown }[] = [];
   const searches: string[] = [];
   let current = job(options.mine, options.mine ? [offer("o1", "Seller A", 380000), offer("o2", "Seller B", 450000)] : []);
@@ -44,8 +44,12 @@ async function fixture(page: Page, options: { mine: boolean; email?: string; all
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
+    if (path.endsWith("/ai/status")) return route.fulfill({ json: { enabled: !!options.ai, provider: "Google Gemini" } });
+    if (path.endsWith("/ai/criteria")) { posted.push({ path, method, body: request.postDataJSON() }); return route.fulfill({ json: { criteria: ["Có 20 slide", "Đúng mẫu của khoa"], notice: "Gợi ý do AI tạo, chỉ để tham khảo." } }); }
     if (path.includes("/api/jobs")) {
       if (method !== "GET") posted.push({ path, method, body: request.postDataJSON() });
+      if (path.endsWith("/seller")) return route.fulfill({ json: { fullName: "Seller B", memberSince: "2026-12-01T00:00:00Z", kycVerified: true, orders: 5, completed: 3, disputed: 1,
+        refunded: 1, cancelled: 0, active: 1, completionPercent: 60, completedVolumeWei: "30000000000000000000", recent: [{ category: "web", productType: "source", state: "Completed", amountWei: "10000000000000000000" }] } });
       if (path.endsWith("/jobs/settings")) return route.fulfill({ json: { allowMinutes: !!options.allowMinutes, openMinutes: options.allowMinutes ? 30 : 10080 } });
       if (path.endsWith("/jobs/mine")) return route.fulfill({ json: options.mine ? [current] : [] });
       if (path.endsWith("/jobs/offers")) return route.fulfill({ json: current.myOffer ? [current.myOffer] : [] });
@@ -199,4 +203,46 @@ test("the Admin sees no Sàn, Công việc or Ví", async ({ page }) => {
   await page.goto("/");
   await expect(nav(page, "Phân xử")).toBeVisible();
   for (const name of ["Sàn", "Công việc", "Ví"]) await expect(nav(page, name)).toHaveCount(0);
+});
+
+test("GĐ 8: the Buyer opens a Seller's record from the offer before choosing", async ({ page }) => {
+  await fixture(page, { mine: true });
+  await page.goto("/");
+  await nav(page, "Công việc").click();
+  await page.getByRole("button", { name: "Xem yêu cầu Slide bảo vệ" }).click();
+  const offer = page.getByRole("region", { name: "Đề xuất đã nhận" }).getByRole("listitem", { name: "Đề xuất của Seller B" });
+  await offer.getByRole("button", { name: "Xem hồ sơ Seller" }).click();
+  const profile = offer.getByLabel("Hồ sơ Seller B");
+  await expect(profile).toContainText("Đã xác minh danh tính");
+  await expect(profile).toContainText("60%");
+  await expect(profile).toContainText("Hoàn thành");
+  await offer.getByRole("button", { name: "Ẩn hồ sơ Seller" }).click();
+  await expect(profile).toHaveCount(0);
+});
+
+test("GĐ 13: AI suggests acceptance criteria only when it is on, and the Buyer can still edit them", async ({ page }) => {
+  const { posted } = await fixture(page, { mine: false, ai: true });
+  await page.goto("/");
+  await nav(page, "Sàn").click();
+  await page.getByRole("button", { name: "Đăng yêu cầu", exact: true }).click();
+  const form = page.getByRole("region", { name: "Đăng yêu cầu" });
+  await expect(form).toContainText("được che trước khi gửi");
+  await form.getByRole("button", { name: "Gợi ý tiêu chí bằng AI" }).click();
+  await expect(form).toContainText("Nhập tiêu đề");
+  expect(posted).toHaveLength(0);
+  await form.getByLabel("Tiêu đề").fill("Slide bảo vệ");
+  await form.getByLabel("Mô tả công việc").fill("20 slide");
+  await form.getByRole("button", { name: "Gợi ý tiêu chí bằng AI" }).click();
+  await expect(form.getByLabel("Tiêu chí nghiệm thu")).toHaveValue("- Có 20 slide\n- Đúng mẫu của khoa");
+  expect(posted[0]).toMatchObject({ path: "/api/ai/criteria", body: { title: "Slide bảo vệ", description: "20 slide", productType: "source" } });
+  await expect(form).toContainText("chỉ để tham khảo");
+});
+
+test("GĐ 13: with AI off there is no AI button", async ({ page }) => {
+  await fixture(page, { mine: false });
+  await page.goto("/");
+  await nav(page, "Sàn").click();
+  await page.getByRole("button", { name: "Đăng yêu cầu", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Đăng yêu cầu" }).getByLabel("Tiêu đề")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gợi ý tiêu chí bằng AI" })).toHaveCount(0);
 });

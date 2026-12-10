@@ -45,7 +45,7 @@ public sealed class AnalyticsService(StudentEscrowDbContext db, ManifestProvider
         {
             var order = item.Order;
             // Scored as of its own deposit, so the chart does not change when later orders settle.
-            var features = RiskFeatureBuilder.Build(item.AmountEth, accounts.TryGetValue(order.Buyer, out var buyerAt) ? buyerAt : null,
+            var features = RiskFeatureBuilder.Build(item.AmountVnd, accounts.TryGetValue(order.Buyer, out var buyerAt) ? buyerAt : null,
                 accounts.TryGetValue(order.Seller, out var sellerAt) ? sellerAt : null,
                 bySeller[order.Seller].Where(other => other.Order.OrderId != order.OrderId).Select(other => other.ToFact()).OfType<SellerOrderFact>(),
                 item.FundedAt!.Value);

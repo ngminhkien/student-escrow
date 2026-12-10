@@ -115,4 +115,25 @@ public sealed class RiskSqlTests
         Assert.Null(result.Score);
         Assert.Equal("unavailable", result.ScoringSource);
     }
+
+    // GĐ 9: the Admin's list scores a page at once; withdrawals and unknown ids are left out, a broken order is unavailable, not low.
+    [SqlFact]
+    public async Task ManyOrdersAreScoredInOneCall()
+    {
+        var (deployment, buyerId, now) = (Deployment(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        OrderDraft Draft(string amount, bool withdrawal = false) => new() { Id = Guid.NewGuid(), BuyerUserId = buyerId, DeploymentId = deployment.Id, Buyer = Address(),
+            Seller = Address(), Arbiter = Address(), AmountWei = amount, ClientReference = Hash(), TermsHash = Hash(), CreatedAt = now, IsWithdrawal = withdrawal };
+        var (good, broken, withdrawal) = (Draft("1500000000000000000"), Draft("not-a-number"), Draft("1500000000000000000", true));
+        await using var db = Database();
+        db.Add(new User(buyerId, $"{Guid.NewGuid():N}@example.test", "Risk Buyer", "hash", now));
+        db.AddRange(deployment, good, broken, withdrawal);
+        await db.SaveChangesAsync();
+        var result = await new RiskService(db, new NoModel(), TimeProvider.System, NullLogger<RiskService>.Instance)
+            .AssessManyAsync([good.Id, broken.Id, withdrawal.Id, Guid.NewGuid(), good.Id], default);
+        Assert.Equal(2, result.Count);
+        Assert.Equal("rule-based", result[good.Id].ScoringSource);
+        Assert.Equal("v2", result[good.Id].FeatureVersion);
+        Assert.Contains(result[good.Id].Reasons, reason => reason.Contains("Tài khoản Seller mới"));
+        Assert.Equal("unavailable", result[broken.Id].ScoringSource);
+    }
 }

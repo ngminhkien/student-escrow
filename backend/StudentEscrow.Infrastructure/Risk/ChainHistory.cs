@@ -1,4 +1,3 @@
-using System.Numerics;
 using Microsoft.EntityFrameworkCore;
 using StudentEscrow.Application.Risk;
 using StudentEscrow.Domain.Orders;
@@ -8,8 +7,8 @@ namespace StudentEscrow.Infrastructure.Risk;
 
 public sealed record ChainOrderFacts(ChainOrder Order, DateTimeOffset? FundedAt, DateTimeOffset? DisputedAt, DateTimeOffset? FullRefundAt)
 {
-    public double AmountEth => (double)BigInteger.Parse(Order.AmountWei) / RiskFeatureBuilder.WeiPerEth;
-    public SellerOrderFact? ToFact() => FundedAt is { } funded ? new SellerOrderFact(AmountEth, funded, DisputedAt, FullRefundAt) : null;
+    public double AmountVnd => RiskFeatureBuilder.VndOf(Order.AmountWei);
+    public SellerOrderFact? ToFact() => FundedAt is { } funded ? new SellerOrderFact(AmountVnd, funded, DisputedAt, FullRefundAt) : null;
 }
 
 // Times come from verified events and their blocks, never from anything a client sent.

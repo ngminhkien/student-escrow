@@ -161,6 +161,11 @@ builder.Services.AddSingleton<IRiskModel>(services => new MlRiskModel(risk.Model
 builder.Services.AddScoped<RiskService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<ContractService>();
+// GĐ 13: off unless Ai:Enabled and Ai:ApiKey are set (appsettings.Local.json). Prompts go through PrivacyFilter first.
+builder.Services.AddSingleton(builder.Configuration.GetSection("Ai").Get<StudentEscrow.Application.Ai.AiSettings>() ?? new StudentEscrow.Application.Ai.AiSettings());
+builder.Services.AddHttpClient<StudentEscrow.Application.Ai.IAiClient, StudentEscrow.Infrastructure.Ai.GeminiClient>();
+builder.Services.AddScoped<StudentEscrow.Infrastructure.Ai.IAdminGate, StudentEscrow.Infrastructure.Ai.ChainAdminGate>();
+builder.Services.AddScoped<StudentEscrow.Infrastructure.Ai.AiService>();
 builder.Services.AddScoped(services => new AddendumService(services.GetRequiredService<StudentEscrowDbContext>(), services.GetRequiredService<IOrderService>(),
     services.GetRequiredService<TimeProvider>(), services.GetService<IChainGateway>()));
 builder.Services.AddScoped<AnalyticsService>();
@@ -210,6 +215,10 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 240, Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0, AutoReplenishment = true }));
     // Room for several open tabs polling every 3 seconds, plus the unread badge.
+    // Free AI quota is small; this keeps one user from spending it all.
+    options.AddPolicy("ai", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
     options.AddPolicy("chat-read", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 240, Window = TimeSpan.FromMinutes(1),

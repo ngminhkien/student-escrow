@@ -966,3 +966,9 @@ tr.selected { background: #f0f0f0; }
   body.print-contract .contract-sheet { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; }
   body.print-contract .no-print { display: none !important; }
 }
+
+/* GĐ 8: Seller profile on an offer. */
+.seller-profile { border-top: 1px dashed var(--line, #d9dee7); margin-top: 8px; padding-top: 8px; display: grid; gap: 6px; }
+.seller-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px 12px; margin: 0; }
+.seller-stats dt { font-size: 0.8rem; color: var(--muted, #667085); }
+.seller-stats dd { margin: 0; font-weight: 600; }

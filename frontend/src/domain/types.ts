@@ -111,7 +111,7 @@ export type ContractView = { roomId: string; role: string; parties: { buyer: Ord
   orders: ContractOrder[]; generatedAt: string };
 
 // Marketplace (plan 4.2). backend Application/Jobs/JobContracts.cs.
-export type JobStatus = "Open" | "Assigned" | "Closed" | "Expired";
+export type JobStatus = "Open" | "Assigned" | "Closed" | "Expired" | "Hidden";
 export type OfferStatus = "Pending" | "Accepted" | "Withdrawn" | "Closed";
 export type DurationUnit = "days" | "minutes";
 export type JobOffer = {
@@ -145,3 +145,7 @@ export type CalibrationResult = {
   current: FaceThresholds };
 export type KycScoreRow = { id: string; email: string; method: string | null; status: string; reasonCode: string | null; livenessPassed: boolean | null;
   live: number | null; match: number | null; flags: string | null; at: string };
+// GĐ 8: a Seller's record on the current chain, for the Buyer choosing an offer. backend Application/Jobs/SellerProfile.cs.
+export type SellerProfile = { fullName: string; memberSince: string; kycVerified: boolean; orders: number; completed: number; disputed: number; refunded: number;
+  cancelled: number; active: number; completionPercent: number | null; completedVolumeWei: string;
+  recent: { category: string | null; productType: string | null; state: string; amountWei: string }[] };

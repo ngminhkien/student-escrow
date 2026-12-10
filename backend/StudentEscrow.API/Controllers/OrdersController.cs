@@ -46,6 +46,14 @@ public sealed class OrdersController(IOrderService orders, CustodialChainService
         await custody.RequireAdminAsync(CurrentUserId, ct);
         return Ok(await risk.AssessAsync(id, ct));
     }
+    // GĐ 9: levels for the Admin's order list, up to 100 orders per call.
+    [HttpPost("risk")]
+    public async Task<ActionResult<IReadOnlyDictionary<Guid, RiskResponse>>> RiskMany([FromBody] Guid[] ids, CancellationToken ct)
+    {
+        await custody.RequireAdminAsync(CurrentUserId, ct);
+        if (ids is null || ids.Length > RiskService.MaxBatch) throw new StudentEscrow.Application.Common.ApplicationError("INVALID_REQUEST", "Tối đa 100 đơn mỗi lần.", 400);
+        return Ok(await risk.AssessManyAsync(ids, ct));
+    }
     [HttpGet("{id:guid}/events")]
     public async Task<IActionResult> Events(Guid id, [FromQuery] int skip, CancellationToken ct) =>
         Ok(await orders.HistoryAsync(CurrentUserId, id, skip, ct));

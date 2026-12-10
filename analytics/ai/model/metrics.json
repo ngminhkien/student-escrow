@@ -1,6 +1,6 @@
 {
   "seed": 20261105,
-  "trainedAt": "2026-11-05T10:32:30.0551668+00:00",
+  "trainedAt": "2026-12-10T15:01:16.5302254+00:00",
   "dataSource": "synthetic",
   "samples": {
     "train": {
@@ -33,19 +33,19 @@
       },
       {
         "l2": 0.001,
-        "validationAuc": 0.7633842925659472
+        "validationAuc": 0.7633093525179856
       },
       {
         "l2": 0.01,
-        "validationAuc": 0.7597272182254197
+        "validationAuc": 0.7597122302158273
       },
       {
         "l2": 0.1,
-        "validationAuc": 0.7349370503597122
+        "validationAuc": 0.734877098321343
       },
       {
         "l2": 1,
-        "validationAuc": 0.5141037170263789
+        "validationAuc": 0.5142086330935252
       }
     ],
     "chosenL2": 0.001,
@@ -54,9 +54,9 @@
   },
   "test": {
     "model": {
-      "rocAuc": 0.7637290237569275,
-      "mlNetRocAuc": 0.7637290237569275,
-      "logLoss": 0.6189209732941859,
+      "rocAuc": 0.7637484013486804,
+      "mlNetRocAuc": 0.7637484013486804,
+      "logLoss": 0.6189196941565926,
       "atDefaultThreshold": {
         "threshold": 0.5,
         "truePositive": 53,
@@ -113,14 +113,14 @@
     }
   },
   "standardizedWeights": {
-    "AmountEth": 0.041205093,
-    "BuyerAccountAgeDays": -0.16522266,
-    "SellerAccountAgeDays": -0.6529799,
-    "SellerPriorFundedCount": -0.1518229,
-    "SellerPriorDisputeRate": 0.22575697,
-    "SellerPriorRefundRate": 0.17752671,
-    "SellerOrdersLast7Days": 0.49391204,
-    "AmountToSellerHistoricalMean": 0.122314066,
-    "SellerHistoryMissing": 0.07512139
+    "AmountVnd": 0.041359887,
+    "BuyerAccountAgeDays": -0.16525337,
+    "SellerAccountAgeDays": -0.6530234,
+    "SellerPriorFundedCount": -0.1518089,
+    "SellerPriorDisputeRate": 0.22575113,
+    "SellerPriorRefundRate": 0.17759113,
+    "SellerOrdersLast7Days": 0.4939729,
+    "AmountToSellerHistoricalMean": 0.12289178,
+    "SellerHistoryMissing": 0.075135015
   }
 }

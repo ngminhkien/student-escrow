@@ -1,8 +1,12 @@
+using System.Numerics;
+using StudentEscrow.Application.Wallets;
+
 namespace StudentEscrow.Application.Risk;
 
 // Bump FeatureVersion whenever a definition below changes: a saved model is only valid for the version it was trained on.
 public sealed record RiskFeatures(
-    double AmountEth,
+    // v2 (GĐ 9): the order amount in VND. v1 used ETH at the old rate, so its model is refused.
+    double AmountVnd,
     double BuyerAccountAgeDays,
     double SellerAccountAgeDays,
     int SellerPriorFundedCount,
@@ -12,39 +16,40 @@ public sealed record RiskFeatures(
     double AmountToSellerHistoricalMean,
     bool SellerHistoryMissing)
 {
-    public const string Version = "v1";
+    public const string Version = "v2";
     public static readonly IReadOnlyList<string> Names =
     [
-        nameof(AmountEth), nameof(BuyerAccountAgeDays), nameof(SellerAccountAgeDays), nameof(SellerPriorFundedCount),
+        nameof(AmountVnd), nameof(BuyerAccountAgeDays), nameof(SellerAccountAgeDays), nameof(SellerPriorFundedCount),
         nameof(SellerPriorDisputeRate), nameof(SellerPriorRefundRate), nameof(SellerOrdersLast7Days),
         nameof(AmountToSellerHistoricalMean), nameof(SellerHistoryMissing)
     ];
 }
 
 // One other funded order of the Seller. The caller leaves out the order being scored.
-public sealed record SellerOrderFact(double AmountEth, DateTimeOffset FundedAt, DateTimeOffset? DisputedAt, DateTimeOffset? FullRefundAt);
+public sealed record SellerOrderFact(double AmountVnd, DateTimeOffset FundedAt, DateTimeOffset? DisputedAt, DateTimeOffset? FullRefundAt);
 
 public static class RiskFeatureBuilder
 {
-    public const double WeiPerEth = 1_000_000_000_000_000_000d;
+    public static double VndOf(BigInteger amountWei) => (double)(amountWei / ExchangeRate.WeiPerVnd);
+    public static double VndOf(string amountWei) => VndOf(BigInteger.Parse(amountWei));
 
     // Training and inference both come through here, so the two cannot define a feature differently.
     // Anything that happened at or after asOf is invisible, including the outcome of an order funded earlier.
-    public static RiskFeatures Build(double amountEth, DateTimeOffset? buyerCreatedAt, DateTimeOffset? sellerCreatedAt,
+    public static RiskFeatures Build(double amountVnd, DateTimeOffset? buyerCreatedAt, DateTimeOffset? sellerCreatedAt,
         IEnumerable<SellerOrderFact> sellerHistory, DateTimeOffset asOf)
     {
-        if (!double.IsFinite(amountEth) || amountEth <= 0) throw new ArgumentOutOfRangeException(nameof(amountEth));
+        if (!double.IsFinite(amountVnd) || amountVnd <= 0) throw new ArgumentOutOfRangeException(nameof(amountVnd));
         var prior = sellerHistory.Where(order => order.FundedAt < asOf).ToList();
-        var mean = prior.Count == 0 ? 0 : prior.Average(order => order.AmountEth);
+        var mean = prior.Count == 0 ? 0 : prior.Average(order => order.AmountVnd);
         return new RiskFeatures(
-            amountEth,
+            amountVnd,
             AgeDays(buyerCreatedAt, asOf),
             AgeDays(sellerCreatedAt, asOf),
             prior.Count,
             Rate(prior.Count(order => order.DisputedAt < asOf), prior.Count),
             Rate(prior.Count(order => order.FullRefundAt < asOf), prior.Count),
             prior.Count(order => order.FundedAt >= asOf.AddDays(-7)),
-            mean > 0 ? amountEth / mean : 1,
+            mean > 0 ? amountVnd / mean : 1,
             prior.Count == 0);
     }
 

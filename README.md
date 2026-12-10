@@ -26,7 +26,7 @@ Kết quả phần 01: build sạch, 11 test lúc hoàn thành phần này và H
 
 **Tỷ giá cố định:** `1 ETH = 10.000 VND`, tức `1 VND = 10^14 wei`, nên đổi VND sang wei không bao giờ làm tròn. Đây là tỷ giá demo, không phải giá thị trường; chọn mức này để số ETH trên ví Hardhat (10.000 ETH mỗi tài khoản) đủ cho các khoản nạp thật nhỏ. Hằng số nằm ở `ExchangeRate.cs` và `frontend/src/domain/money.ts`; `rules.unit.ts` báo lỗi nếu hai bên lệch nhau. Xem qua `GET /api/wallets/exchange-rate`. Admin ghi có tối đa 10.000.000 ₫ (1.000 ETH) mỗi lần.
 
-> **Điểm rủi ro sau khi đổi tỷ giá:** mô hình trong `analytics/` được huấn luyện khi 1 ETH = 100.000.000 ₫ và dùng đặc trưng `AmountEth`. Cùng một số tiền VND nay thành số ETH lớn gấp 10.000 lần, nên điểm rủi ro và lý do "lớn hơn mức trung bình" có thể lệch cho đến khi huấn luyện lại (giai đoạn 9). Điểm chỉ Admin xem và chỉ để tham khảo.
+> **Điểm rủi ro v2 (GĐ 9):** mô hình đã huấn luyện lại với đặc trưng `AmountVnd` và khoảng tiền demo (`logistic-v2`, xem `analytics/README.md`). Danh sách "Đơn cần phân xử" của Admin có cột **Rủi ro** và bộ lọc mức rủi ro (`POST /api/orders/risk`, tối đa 100 đơn mỗi lần); trang đơn vẫn có điểm kèm lý do. Chỉ Admin xem và chỉ để tham khảo. Vì `demo-run` xoá lịch sử chain, các Seller mới thường ra mức Thấp hoặc "Tài khoản Seller mới".
 
 Đổi tỷ giá làm số wei trong sổ cái cũ sai nghĩa; chạy `scripts/demo-run.ps1` một lần sau khi cập nhật.
 
@@ -169,6 +169,31 @@ Bản demo, không phải văn bản pháp lý. Không sửa contract: số ti�
 - Đơn liên kết (phát sinh, mốc, bảo hành) dùng chung phòng chat với đơn đầu tiên; giới hạn 3 đơn phát sinh chỉ đếm đơn phát sinh.
 - API: `GET /api/orders/{id}/contract`, `POST {id}/amendments`, `{id}/amendments/{aid}/decision`, `{id}/previews`, `{id}/previews/{pid}/decision`, `{id}/warranty/start`. Bảng `ContractAmendment`, `PreviewRound`, cột mới của `OrderDraft` (migration `SoftwareContract`); `demo-run` xoá cả hai bảng.
 
+## AI (GĐ 13, Google Gemini gói miễn phí)
+
+Ba tính năng, đều chỉ là gợi ý; AI không đổi tiền, trạng thái đơn hay phán quyết:
+
+1. **Gợi ý tiêu chí nghiệm thu**: nút "Gợi ý tiêu chí bằng AI" trên form đăng yêu cầu và form tạo đơn. Kết quả điền vào ô tiêu chí, người dùng sửa rồi mới gửi.
+2. **Tóm tắt tranh chấp**: trong Hồ sơ tranh chấp, chỉ Arbiter của đơn (Admin). Tóm tắt trung lập, ý của từng bên, đối chiếu tiêu chí và câu nên hỏi thêm; không đề xuất tỷ lệ chia tiền. Kết quả được dùng lại đến khi có tin nhắn mới (nút "Tóm tắt lại" gọi lại).
+3. **Kiểm duyệt yêu cầu**: tab Quản trị của Admin, "Kiểm tra bằng AI" đọc tối đa 20 yêu cầu đang mở và đánh dấu bài nghi vi phạm (thi hộ, bản quyền, crack, mã độc, giao dịch ngoài sàn, dữ liệu cá nhân). Admin bấm "Ẩn yêu cầu này": yêu cầu chuyển sang `Hidden`, rời khỏi Sàn, các đề xuất đang chờ bị đóng.
+
+**Bật:** trong `backend/StudentEscrow.API/appsettings.Local.json` (không commit), dán khoá lấy ở Google AI Studio:
+
+```json
+"Ai": { "Enabled": true, "ApiKey": "<khoá Gemini>", "Model": "gemini-flash-latest" }
+```
+
+Thiếu khoá hoặc còn chữ `REPLACE_LOCALLY` thì các nút AI tự ẩn, app chạy bình thường. Hết hạn mức miễn phí thì báo "Đã hết hạn mức", mất mạng thì báo không kết nối được. Mỗi người tối đa 10 lần gọi AI mỗi phút.
+
+**Không gửi thông tin người dùng cho Google** (gói miễn phí có thể dùng nội dung để cải thiện sản phẩm và người của Google có thể đọc). Mọi nội dung đi qua `PrivacyFilter` (`backend/StudentEscrow.Application/Ai/PrivacyFilter.cs`) trước khi gửi:
+
+- Họ tên (tài khoản và eKYC) và email của các bên được thay bằng vai trò: Buyer, Seller, Arbiter, Người đăng.
+- Email, số điện thoại, số CCCD, MSSV, số tài khoản, mã ví hoặc hash, liên kết (kể cả Zalo, Facebook), tên tài khoản mạng xã hội `@...` được thay bằng nhãn như `[email]`, `[số điện thoại]`.
+- Không gửi ảnh CCCD, khuôn mặt, nội dung tệp, số dư, địa chỉ ví hay mã đơn. Tên tệp được lọc như văn bản.
+- Nội dung người dùng được đặt trong thẻ dữ liệu, và AI được dặn không làm theo chỉ dẫn nằm trong đó.
+
+Giới hạn: bộ lọc nhận diện tên của người dùng trong app, không nhận ra tên người ngoài được nhắc trong văn bản. Khoá API gửi trong header, không nằm trong URL; nội dung gửi và trả về không ghi log.
+
 ## Sàn giao dịch: đăng yêu cầu và đề xuất
 
 Ngoài cách tạo đơn trực tiếp bằng email Seller, Buyer có thể đăng yêu cầu ở tab **Sàn** (tiêu đề, mô tả, tiêu chí nghiệm thu, loại sản phẩm, ngân sách tham khảo, thời gian giao và nghiệm thu). Seller có KYC `VERIFIED` gửi đề xuất gồm giá, thời gian và lời nhắn; được sửa hoặc rút khi chưa được chọn. Tab **Công việc** liệt kê yêu cầu mình đăng và đề xuất mình gửi.
@@ -177,6 +202,7 @@ Ngoài cách tạo đơn trực tiếp bằng email Seller, Buyer có thể đă
 - Giá và ngân sách từ 1.000 ₫ đến 10.000.000 ₫, bội số của 100 ₫. Ngân sách chỉ để tham khảo: đề xuất vượt ngân sách được đánh dấu, không bị chặn.
 - Thời gian tính theo ngày. `Jobs:AllowMinutes = true` (Development) cho chọn thêm đơn vị phút để thử. Yêu cầu nhận đề xuất trong `Jobs:OpenMinutes` (mặc định 7 ngày, Development 30 phút), hết hạn thì tự đóng ở lần đọc kế tiếp.
 - Buyer chọn một đề xuất sau khi đồng ý điều khoản hiện hành: hệ thống tạo bản nháp đơn với giá và thời gian của đề xuất, Arbiter là Arbiter được duyệt (Admin), hạn giao tính từ lúc chọn theo thời gian chain. Các đề xuất khác chuyển sang "Không được chọn". Nếu Seller vừa sửa đề xuất, API trả `OFFER_CHANGED` để Buyer xem lại. Từ đây dùng nguyên luồng ký quỹ.
+- **Hồ sơ Seller** (GĐ 8): trên mỗi đề xuất, Buyer bấm "Xem hồ sơ Seller" để xem đã xác minh danh tính chưa, ngày tham gia, số đơn hoàn thành, đang làm, tranh chấp, hoàn tiền, tỷ lệ hoàn thành (hoàn thành ÷ đơn đã kết thúc có tiền) và vài đơn gần đây (loại dịch vụ, trạng thái, số tiền; không có nội dung đơn). Số liệu lấy từ trạng thái trên chain hiện tại, không tính đơn rút tiền, nên về 0 sau mỗi `demo-run`. Chỉ Buyer của yêu cầu xem được (`GET /api/jobs/{id}/offers/{offerId}/seller`). Không phải điểm rủi ro (vẫn chỉ Admin).
 - Admin (Arbiter) và Kế toán không đăng yêu cầu, không gửi đề xuất, và không có tab Sàn, Công việc, Ví.
 - API: `/api/jobs` (tìm kiếm, `mine`, `offers`, `settings`, `{id}`, `{id}/close`, `PUT {id}/offer`, `{id}/offer/withdraw`, `{id}/offers/{offerId}/accept`). Bảng `JobPost`, `JobOffer` (migration `JobPosts`); `demo-run` xóa cả hai.
 
@@ -204,7 +230,7 @@ Người dùng đã chốt phạm vi: **ETH test + thuê thiết kế/lập trì
 - File lưu ngoài blockchain, truy cập theo quyền của đơn. Blockchain chỉ lưu SHA-256 của byte file bàn giao. Phiên bản đã gắn với Delivered không được ghi đè. Server không tự giải nén hoặc chạy sản phẩm upload; Buyer/Arbiter nghiệm thu theo điều khoản, không theo việc upload thành công.
 - **API phần 04 đã áp dụng giới hạn upload và quyền theo đơn.** `smoke:api` upload ZIP thật; `smoke:local` vẫn dùng hash fixture để kiểm tra contract độc lập. Contract nhận bytes32 hash, không tự kiểm tra định dạng/dung lượng file.
 
-Quy chuẩn chi tiết và kịch bản test cục bộ: `docs/DEMO_SCOPE_AND_TEST_SCENARIOS.md`, bản đọc PDF `docs/StudentEscrow_Quy_chuan_demo_va_kich_ban_test.pdf`. Thư mục docs được gitignore; các quy tắc chính ở mục này vẫn đi cùng repo.
+Quy chuẩn chi tiết và kịch bản test cục bộ: `docs/DEMO_SCOPE_AND_TEST_SCENARIOS.md`. Thư mục docs được gitignore; các quy tắc chính ở mục này vẫn đi cùng repo.
 
 ## Chạy trên Windows PowerShell
 

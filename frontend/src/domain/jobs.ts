@@ -9,7 +9,7 @@ export const JOB_MAX_DAYS = 90;
 export const JOB_MAX_REVIEW_DAYS = 14;
 export const JOB_MAX_MINUTES = 600;
 
-export const JOB_STATUS_LABELS: Record<JobStatus, string> = { Open: "Đang nhận đề xuất", Assigned: "Đã chọn Seller", Closed: "Đã đóng", Expired: "Hết hạn" };
+export const JOB_STATUS_LABELS: Record<JobStatus, string> = { Open: "Đang nhận đề xuất", Assigned: "Đã chọn Seller", Closed: "Đã đóng", Expired: "Hết hạn", Hidden: "Admin đã ẩn" };
 export const OFFER_STATUS_LABELS: Record<OfferStatus, string> = { Pending: "Đang chờ", Accepted: "Được chọn", Withdrawn: "Đã rút", Closed: "Không được chọn" };
 
 export const durationText = (value: number, unit: DurationUnit) => `${value} ${unit === "minutes" ? "phút" : "ngày"}`;

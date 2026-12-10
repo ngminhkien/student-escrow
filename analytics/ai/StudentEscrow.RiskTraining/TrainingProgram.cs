@@ -11,7 +11,7 @@ namespace StudentEscrow.RiskTraining;
 // Offline only. Run from the repo root: scripts/dotnet.ps1 run --project analytics/ai/StudentEscrow.RiskTraining
 public static class TrainingProgram
 {
-    private const string ModelVersion = "logistic-v1";
+    private const string ModelVersion = "logistic-v2";
     private static readonly double[] L2Candidates = [0.0001, 0.001, 0.01, 0.1, 1];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerOptions.Web) { WriteIndented = true };
 

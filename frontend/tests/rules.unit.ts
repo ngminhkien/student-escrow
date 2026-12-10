@@ -160,8 +160,8 @@ test("Analytics shows no data instead of a false 0%, and keeps small counts visi
   expect(categoryLabel("uncategorized")).toBe("Chưa phân loại");
 });
 test("Risk source is always named, so a fallback never passes as the model", () => {
-  expect(scoringText({ scoringSource: "ml", modelVersion: "logistic-v1", dataSource: "synthetic" })).toContain("logistic-v1");
-  expect(scoringText({ scoringSource: "ml", modelVersion: "logistic-v1", dataSource: "synthetic" })).toContain("giả lập");
+  expect(scoringText({ scoringSource: "ml", modelVersion: "logistic-v2", dataSource: "synthetic" })).toContain("logistic-v2");
+  expect(scoringText({ scoringSource: "ml", modelVersion: "logistic-v2", dataSource: "synthetic" })).toContain("giả lập");
   expect(scoringText({ scoringSource: "rule-based", modelVersion: null, dataSource: "rules" })).toContain("không phải mô hình");
   expect(riskLevelText.UNAVAILABLE).toBe("Chưa đánh giá được");
 });
