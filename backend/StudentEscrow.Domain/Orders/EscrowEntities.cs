@@ -25,6 +25,15 @@ public sealed class OrderDraft
     public bool IsWithdrawal { get; set; }
     // Set on extra work agreed on a funded order. The two orders share a chat room but not their money.
     public Guid? ParentDraftId { get; set; }
+    // What this order is within its group (Application.Orders.OrderKinds): null for an ordinary order, else Addendum, Milestone or Warranty.
+    public string? Kind { get; set; }
+    // The milestone number, from 1. Null on orders that are not split.
+    public int? Sequence { get; set; }
+    // Software terms sealed from termsJson version 4. Null on older orders and on withdrawals.
+    public string? License { get; set; }
+    public string? Deliverables { get; set; }
+    public int? SupportDays { get; set; }
+    public int? RevisionRounds { get; set; }
     // The Buyer's recorded consent. The Seller's is the OrderAccepted event on chain.
     public DateTimeOffset? BuyerAcceptedTermsAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

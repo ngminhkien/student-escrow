@@ -935,6 +935,77 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.ToTable("ChatReadState");
                 });
 
+            modelBuilder.Entity("StudentEscrow.Domain.Orders.ContractAmendment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("ChainBlock")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Hash")
+                        .HasMaxLength(66)
+                        .HasColumnType("nvarchar(66)");
+
+                    b.Property<int?>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PreviousHash")
+                        .HasMaxLength(66)
+                        .HasColumnType("nvarchar(66)");
+
+                    b.Property<string>("ProposerRole")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("ProposerUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RoomDraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProposerUserId");
+
+                    b.HasIndex("DraftId", "Number")
+                        .IsUnique()
+                        .HasFilter("[Number] IS NOT NULL");
+
+                    b.HasIndex("RoomDraftId", "CreatedAt");
+
+                    b.ToTable("ContractAmendment");
+                });
+
             modelBuilder.Entity("StudentEscrow.Domain.Orders.DisputeCase", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1136,6 +1207,10 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("Deliverables")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<long>("DeliveryDeadline")
                         .HasColumnType("bigint");
 
@@ -1150,6 +1225,14 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsWithdrawal")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("License")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<Guid?>("ParentDraftId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1160,15 +1243,24 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.Property<long>("ReviewWindow")
                         .HasColumnType("bigint");
 
+                    b.Property<int?>("RevisionRounds")
+                        .HasColumnType("int");
+
                     b.Property<string>("Seller")
                         .IsRequired()
                         .HasMaxLength(42)
                         .HasColumnType("nvarchar(42)");
 
+                    b.Property<int?>("Sequence")
+                        .HasColumnType("int");
+
                     b.Property<string>("StandardTermsVersion")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<int?>("SupportDays")
+                        .HasColumnType("int");
 
                     b.Property<string>("TermsHash")
                         .IsRequired()
@@ -1235,6 +1327,59 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                         .HasFilter("[Kind] = 'product'");
 
                     b.ToTable("OrderFile");
+                });
+
+            modelBuilder.Entity("StudentEscrow.Domain.Orders.PreviewRound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BuyerNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<long>("ChainBlock")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("RoomDraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileId");
+
+                    b.HasIndex("DraftId", "Round")
+                        .IsUnique();
+
+                    b.HasIndex("RoomDraftId", "CreatedAt");
+
+                    b.ToTable("PreviewRound");
                 });
 
             modelBuilder.Entity("StudentEscrow.Domain.Orders.RiskAssessment", b =>
@@ -1595,6 +1740,27 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StudentEscrow.Domain.Orders.ContractAmendment", b =>
+                {
+                    b.HasOne("StudentEscrow.Domain.Orders.OrderDraft", null)
+                        .WithMany()
+                        .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEscrow.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ProposerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEscrow.Domain.Orders.OrderDraft", null)
+                        .WithMany()
+                        .HasForeignKey("RoomDraftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudentEscrow.Domain.Orders.DisputeCase", b =>
                 {
                     b.HasOne("StudentEscrow.Domain.Orders.OrderDraft", null)
@@ -1680,6 +1846,27 @@ namespace StudentEscrow.Infrastructure.Persistence.Migrations
                     b.HasOne("StudentEscrow.Domain.Orders.OrderDraft", null)
                         .WithMany()
                         .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentEscrow.Domain.Orders.PreviewRound", b =>
+                {
+                    b.HasOne("StudentEscrow.Domain.Orders.OrderDraft", null)
+                        .WithMany()
+                        .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEscrow.Domain.Orders.OrderFile", null)
+                        .WithMany()
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEscrow.Domain.Orders.OrderDraft", null)
+                        .WithMany()
+                        .HasForeignKey("RoomDraftId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

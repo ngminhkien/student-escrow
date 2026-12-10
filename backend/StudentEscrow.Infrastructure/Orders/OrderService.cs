@@ -43,6 +43,7 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
     public async Task<OrderView> CreateAsync(Guid userId, CreateDraftRequest request, CancellationToken ct)
     {
         OrderRules.Validate(request, clock.GetUtcNow().ToUnixTimeSeconds());
+        ContractRules.Validate(request, clock.GetUtcNow().ToUnixTimeSeconds());
         var category = OrderCategories.Normalize(request.Category);
         var productType = ProductTypes.Normalize(request.ProductType);
         var deployment = await Active(ct);
@@ -59,12 +60,44 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
             Description = request.Description.Trim(), AcceptanceCriteria = request.AcceptanceCriteria.Trim(),
             DeliveryDeadline = request.DeliveryDeadline, ReviewWindow = request.ReviewWindow,
             ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = clock.GetUtcNow(),
-            StandardTermsVersion = StandardTerms.Current.Version, BuyerAcceptedTermsAt = clock.GetUtcNow(), Category = category, ProductType = productType };
+            StandardTermsVersion = StandardTerms.Current.Version, BuyerAcceptedTermsAt = clock.GetUtcNow(), Category = category, ProductType = productType,
+            License = Licenses.Normalize(request.License), Deliverables = string.IsNullOrWhiteSpace(request.Deliverables) ? null : request.Deliverables.Trim(),
+            SupportDays = request.SupportDays ?? 0, RevisionRounds = request.RevisionRounds ?? ContractRules.DefaultRevisionRounds };
+        var milestones = request.Milestones ?? [];
+        var related = new List<OrderDraft>();
+        if (request.Warranty)
+        {
+            // The total is split: the main order keeps 90%, the warranty order holds 10% until the warranty period ends.
+            var share = ContractRules.WarrantyShare(request.AmountWei);
+            draft.AmountWei = (System.Numerics.BigInteger.Parse(request.AmountWei) - share).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var review = ContractRules.WarrantyReview(draft.ReviewWindow);
+            related.Add(Related(draft, OrderKinds.Warranty, null, share.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "Bảo hành " + (review < 86_400 ? $"{review / 60} phút" : $"{review / 86_400} ngày") + " cho đơn: " + draft.Description.Split('\n')[0].Trim(),
+                "Sản phẩm của đơn chính tiếp tục đạt tiêu chí nghiệm thu trong thời gian bảo hành. Seller sửa các lỗi Buyer báo trong thời gian này.",
+                draft.DeliveryDeadline + draft.ReviewWindow + ContractRules.WarrantyStartWindow(draft.ReviewWindow), review));
+        }
+        if (milestones.Count > 0) { draft.Kind = OrderKinds.Milestone; draft.Sequence = 1; }
+        for (var index = 0; index < milestones.Count; index++)
+            related.Add(Related(draft, OrderKinds.Milestone, index + 2, milestones[index].AmountWei, milestones[index].Description.Trim(),
+                milestones[index].AcceptanceCriteria.Trim(), milestones[index].DeliveryDeadline, draft.ReviewWindow));
         OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress);
         db.Add(draft);
+        foreach (var item in related)
+        {
+            OrderRules.Seal(item, deployment.ChainId, deployment.ContractAddress, draft.ClientReference);
+            db.Add(item);
+        }
         await db.SaveChangesAsync(ct);
         return await View(draft, ct);
     }
+    // A milestone or the warranty order made with the main order: same parties, Arbiter, product and software terms, and its own money and deadline.
+    private static OrderDraft Related(OrderDraft main, string kind, int? sequence, string amountWei, string description, string criteria, long deadline, long reviewWindow) =>
+        new() { Id = Guid.NewGuid(), BuyerUserId = main.BuyerUserId, DeploymentId = main.DeploymentId, Buyer = main.Buyer, Seller = main.Seller, Arbiter = main.Arbiter,
+            AmountWei = amountWei, Description = description, AcceptanceCriteria = criteria, DeliveryDeadline = deadline, ReviewWindow = reviewWindow,
+            ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = main.CreatedAt,
+            StandardTermsVersion = main.StandardTermsVersion, BuyerAcceptedTermsAt = main.BuyerAcceptedTermsAt, Category = main.Category, ProductType = main.ProductType,
+            ParentDraftId = main.Id, Kind = kind, Sequence = sequence, License = main.License, Deliverables = main.Deliverables, SupportDays = main.SupportDays,
+            RevisionRounds = main.RevisionRounds };
     // The sell order behind a MetaMask withdrawal. Added to the context unsaved, so the caller stores it with its withdrawal row.
     public async Task<OrderDraft> PrepareWithdrawalAsync(Guid userId, string accountantEmail, string amountWei, string description,
         string acceptanceCriteria, long deliveryDeadline, long reviewWindow, CancellationToken ct)
@@ -110,7 +143,8 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
             DeliveryDeadline = terms.DeliveryDeadline, ReviewWindow = terms.ReviewWindow,
             ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = now,
             StandardTermsVersion = StandardTerms.Current.Version, BuyerAcceptedTermsAt = now,
-            Category = terms.Category, ProductType = terms.ProductType };
+            Category = terms.Category, ProductType = terms.ProductType,
+            License = Licenses.Transfer, SupportDays = 0, RevisionRounds = ContractRules.DefaultRevisionRounds };
         OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress);
         db.Add(draft);
         return draft;
@@ -129,8 +163,9 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
             DeliveryDeadline = terms.DeliveryDeadline, ReviewWindow = parent.ReviewWindow,
             ClientReference = "0x" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), CreatedAt = now,
             StandardTermsVersion = parent.StandardTermsVersion, BuyerAcceptedTermsAt = now,
-            Category = parent.Category, ProductType = parent.ProductType, ParentDraftId = parent.Id };
-        OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress);
+            Category = parent.Category, ProductType = parent.ProductType, ParentDraftId = parent.Id, Kind = OrderKinds.Addendum,
+            License = parent.License, SupportDays = parent.SupportDays, RevisionRounds = parent.RevisionRounds };
+        OrderRules.Seal(draft, deployment.ChainId, deployment.ContractAddress, parent.ClientReference);
         db.Add(draft);
         return draft;
     }
@@ -222,9 +257,11 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
     {
         var draft = await Authorized(userId, id, ct);
         var wallet = await Wallet(userId, ct);
-        if ((kind == "product" && wallet.Address != draft.Seller)
+        if ((kind is "product" or "preview" && wallet.Address != draft.Seller)
             || (kind == "evidence" && wallet.Address != draft.Buyer && wallet.Address != draft.Seller))
-            throw new ApplicationError("FORBIDDEN", "Only the seller uploads the product; buyer/seller upload evidence.", 403);
+            throw new ApplicationError("FORBIDDEN", "Only the seller uploads the product or a preview; buyer/seller upload evidence.", 403);
+        if (kind == "preview" && draft.RevisionRounds is null)
+            throw new ApplicationError("PREVIEW_NOT_ALLOWED", "Đơn này tạo trước khi có bản xem trước.", 409);
         var deployment = await Active(ct);
         if (deployment.Id != draft.DeploymentId) throw new ApplicationError("OLD_DEPLOYMENT", "This order belongs to a previous deployment.", 409);
         var safeName = Path.GetFileName(name.Replace('\\', '/'));
@@ -236,7 +273,7 @@ public sealed class OrderService(StudentEscrowDbContext db, IWalletSignatureVeri
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await SqlLocks.AcquireAsync(db, "escrow:files:" + id, ct);
         var view = await View(draft, ct);
-        if (!view.TermsMatch || view.SyncStatus != "Ready" || (kind == "product" ? view.Chain!.State != "Funded"
+        if (!view.TermsMatch || view.SyncStatus != "Ready" || (kind is "product" or "preview" ? view.Chain!.State != "Funded"
             : view.Chain!.State is not ("Funded" or "Delivered" or "Disputed")))
             throw new ApplicationError("INVALID_ORDER_STATE", "Wait for matching on-chain terms and an active funded order.", 409);
         OrderRules.CheckQuota(view.Files.Select(f => (f.Kind, f.Length)), kind, bytes.Length);

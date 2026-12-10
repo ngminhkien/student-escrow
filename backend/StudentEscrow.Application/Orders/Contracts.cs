@@ -17,6 +17,15 @@ public sealed class CreateDraftRequest
     [Required, RegularExpression("^[1-9][0-9]{0,37}$")] public string AmountWei { get; init; } = "";
     public long DeliveryDeadline { get; init; }
     [Range(1, 31536000)] public long ReviewWindow { get; init; }
+    // Software terms (termsJson version 4, plan 12.3 F). Omitted means: ownership passes to the Buyer, 2 change requests, no support period.
+    [StringLength(16)] public string? License { get; init; }
+    [StringLength(2000)] public string? Deliverables { get; init; }
+    public int? SupportDays { get; init; }
+    public int? RevisionRounds { get; init; }
+    // Hold back 10% as a separate warranty order (12.3 D). The amount above is the total.
+    public bool Warranty { get; init; }
+    // Milestones 2 and 3 (12.3 E). The fields above are milestone 1.
+    public List<MilestoneRequest>? Milestones { get; init; }
 }
 
 public sealed class OrderActionRequest

@@ -46,7 +46,11 @@ export type Draft = {
   isWithdrawal?: boolean;
   // domain/product.ts. Null on drafts sealed before the choice existed (source code) and on withdrawals.
   productType?: "source" | "document" | null;
+  // GĐ 11, sealed from termsJson version 4. Null on older orders and on withdrawals.
+  kind?: OrderKind | null; sequence?: number | null;
+  license?: "transfer" | "license" | null; deliverables?: string | null; supportDays?: number | null; revisionRounds?: number | null;
 };
+export type OrderKind = "Addendum" | "Milestone" | "Warranty";
 export type StandardTerms = { version: string; title: string; text: string; hash: string };
 export type PartyLookup = { fullName: string; maskedEmail: string; address: string };
 export type Arbiter = { fullName: string; address: string };
@@ -77,7 +81,8 @@ export type EvidenceRequest = { requestedFrom: "Buyer" | "Seller" | "Both"; text
 export type ChatEvent = { name: string; blockNumber: number; logIndex: number; addendum?: boolean };
 export type Addendum = { id: string; proposerRole: string; mine: boolean; canDecide: boolean; amountWei: string; description: string; acceptanceCriteria: string; deliveryDays: number; status: "Pending" | "Accepted" | "Rejected" | "Expired"; draftId: string | null; chainBlock: number; createdAt: string; expiresAt: string };
 export type ProposeAddendumRequest = { priceVnd: number; deliveryDays: number; description: string; acceptanceCriteria: string };
-export type ChatPage = { role: string; state: string; canSend: boolean; latestSeq: number; messages: ChatMessage[]; events: ChatEvent[]; addenda?: Addendum[]; dispute?: DisputeCase | null };
+export type ChatPage = { role: string; state: string; canSend: boolean; latestSeq: number; messages: ChatMessage[]; events: ChatEvent[]; addenda?: Addendum[]; dispute?: DisputeCase | null;
+  amendments?: Amendment[]; previews?: Preview[] };
 export type ChatUnread = { draftId: string; count: number };
 export type TxRecord = { hash: string; label: string; deploymentId: string; address: string; status: string; phase?: "pending" | "confirmed" | "failed" | "cancelled" | "unknown" };
 export type RunAction = (label: string, action: () => Promise<void>, options?: { inlineError?: boolean }) => Promise<void>;
@@ -90,7 +95,20 @@ export interface KycSubmission { fullName: string; studentNumber: string; docume
 export interface CreateOrderRequest {
   sellerEmail: string; arbiter: string; acceptedTermsVersion: string; description: string; acceptanceCriteria: string;
   amountWei: string; deliveryDeadline: number; reviewWindow: number; category?: string; productType?: "source" | "document";
+  license?: "transfer" | "license"; deliverables?: string; supportDays?: number; revisionRounds?: number; warranty?: boolean; milestones?: MilestoneRequest[];
 }
+export type MilestoneRequest = { description: string; acceptanceCriteria: string; amountWei: string; deliveryDeadline: number };
+// GĐ 11. backend Application/Orders/SoftwareContract.cs.
+export type Amendment = { id: string; draftId: string; proposerRole: string; mine: boolean; canDecide: boolean; title: string; content: string;
+  status: "Pending" | "Accepted" | "Rejected" | "Expired"; number: number | null; previousHash: string | null; hash: string | null; chainBlock: number;
+  createdAt: string; expiresAt: string; decidedAt: string | null };
+export type Preview = { id: string; draftId: string; round: number; fileId: string; fileName: string; note: string; status: "Pending" | "Approved" | "ChangesRequested";
+  buyerNote: string | null; canDecide: boolean; canRequestChanges: boolean; revisionRounds: number; chainBlock: number; createdAt: string; decidedAt: string | null };
+export type ContractOrder = { id: string; kind: OrderKind | null; sequence: number | null; state: string; description: string; acceptanceCriteria: string; amountWei: string;
+  deliveryDeadline: number; reviewWindow: number; productType: string | null; license: string | null; deliverables: string | null; supportDays: number | null;
+  revisionRounds: number | null; standardTermsVersion: string; termsHash: string; currentHash: string; amendments: Amendment[]; previews: Preview[] };
+export type ContractView = { roomId: string; role: string; parties: { buyer: OrderParty | null; seller: OrderParty | null; arbiter: OrderParty | null };
+  orders: ContractOrder[]; generatedAt: string };
 
 // Marketplace (plan 4.2). backend Application/Jobs/JobContracts.cs.
 export type JobStatus = "Open" | "Assigned" | "Closed" | "Expired";

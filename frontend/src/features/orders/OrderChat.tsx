@@ -2,7 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, KeyboardEvent } from "react";
 import { downloadOrderFile, uploadOrderFile } from "../../services/orders";
 import { errorMessage } from "../../wallet";
-import type { Addendum, ChatFile, ChatMessage, OrderView, ProposeAddendumRequest } from "../../domain/types";
+import type { Addendum, Amendment, ChatFile, ChatMessage, OrderView, Preview, ProposeAddendumRequest } from "../../domain/types";
+import { AmendmentCard, AmendmentForm, PreviewCard, PreviewForm } from "./OrderContract";
 import { Icon } from "../../shared/ui/Icon";
 import { useOrderChat } from "./useOrderChat";
 import { AddendumCard, AddendumForm } from "./OrderAddenda";
@@ -26,7 +27,7 @@ const eventText: Record<string, string> = {
 const clock = (value: string) => new Date(value).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 const sizeText = (bytes: number) => bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-type Entry = { key: string; block: number; rank: number; order: number; message?: ChatMessage; system?: string; addendum?: Addendum; ruling?: boolean };
+type Entry = { key: string; block: number; rank: number; order: number; message?: ChatMessage; system?: string; addendum?: Addendum; amendment?: Amendment; preview?: Preview; ruling?: boolean };
 
 export default function OrderChat({ token, view, onFilesChanged }: { token: string; view: OrderView; onFilesChanged: () => void }) {
   const chat = useOrderChat(token, view.draft.id);
@@ -40,14 +41,17 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
 
   const entries = useMemo<Entry[]>(() => {
     // By block, not by time: a local chain's clock can run ahead of the wall clock. An event comes before any message sent once its block was synced.
-    const system = chat.events.filter(item => eventText[item.name]).map(item => ({ key: `e${item.blockNumber}-${item.logIndex}`, block: item.blockNumber, rank: 0, order: item.logIndex, system: (item.addendum ? "Đơn phát sinh: " : "") + eventText[item.name] }));
+    const system = chat.events.filter(item => eventText[item.name]).map(item => ({ key: `e${item.blockNumber}-${item.logIndex}`, block: item.blockNumber, rank: 0, order: item.logIndex, system: (item.addendum ? "Đơn liên kết: " : "") + eventText[item.name] }));
     const messages = chat.messages.map(message => ({ key: `m${message.seq}`, block: message.chainBlock, rank: 1, order: Date.parse(message.createdAt), message }));
-    const cards = chat.addenda.map(addendum => ({ key: `a${addendum.id}`, block: addendum.chainBlock, rank: 1, order: Date.parse(addendum.createdAt), addendum }));
+    const cards = [
+      ...chat.addenda.map(addendum => ({ key: `a${addendum.id}`, block: addendum.chainBlock, rank: 1, order: Date.parse(addendum.createdAt), addendum })),
+      ...chat.amendments.map(amendment => ({ key: `p${amendment.id}`, block: amendment.chainBlock, rank: 1, order: Date.parse(amendment.createdAt), amendment })),
+      ...chat.previews.map(preview => ({ key: `v${preview.id}`, block: preview.chainBlock, rank: 1, order: Date.parse(preview.createdAt), preview }))];
     // The ruling follows the order's own Resolved event: the written reason, then the chain's settlement.
     const resolved = chat.events.find(item => item.name === "Resolved" && !item.addendum);
     const ruling = chat.state === "Resolved" && resolved && chat.dispute?.rulingText ? [{ key: "ruling", block: resolved.blockNumber, rank: 0, order: resolved.logIndex + 0.5, ruling: true }] : [];
     return [...system, ...ruling, ...messages, ...cards].sort((left, right) => left.block - right.block || left.rank - right.rank || left.order - right.order);
-  }, [chat.events, chat.messages, chat.addenda, chat.state, chat.dispute]);
+  }, [chat.events, chat.messages, chat.addenda, chat.amendments, chat.previews, chat.state, chat.dispute]);
   const lastKey = entries[entries.length - 1]?.key;
 
   useLayoutEffect(() => {
@@ -76,6 +80,12 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
   const evidenceCount = view.files.filter(file => file.kind === "evidence").length;
   const canAttach = open && chat.role !== "Arbiter" && ATTACH_STATES.includes(chat.state) && view.termsMatch && view.syncStatus === "Ready" && evidenceCount < 5;
   const canPropose = open && (chat.role === "Buyer" || chat.role === "Seller") && chat.state === "Funded" && !view.draft.parentDraftId && view.draft.productType !== "document" && view.termsMatch && view.syncStatus === "Ready";
+  const party = chat.role === "Buyer" || chat.role === "Seller";
+  const funded = open && chat.state === "Funded" && view.termsMatch && view.syncStatus === "Ready" && !view.draft.isWithdrawal;
+  const canAmend = funded && party;
+  const ownPreviews = chat.previews.filter(item => item.draftId === view.draft.id);
+  const canPreview = funded && chat.role === "Seller" && view.draft.revisionRounds != null
+    && !ownPreviews.some(item => item.status !== "ChangesRequested") && ownPreviews.length <= (view.draft.revisionRounds ?? 0);
   const trimmed = text.trim();
   const arbiterActive = chat.role === "Arbiter" && chat.state === "Disputed" && view.syncStatus === "Ready";
   const readOnlyNote = chat.role !== "Arbiter" ? "Đơn đã kết thúc. Cuộc trò chuyện chỉ còn để đọc."
@@ -125,6 +135,20 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
       catch (error) { failed = true; throw error; }
     }).then(() => { if (failed) throw new Error("not sent"); });
   };
+  const quietly = (action: () => Promise<void>) => {
+    let failed = false;
+    return deliver(async () => { try { await action(); } catch (error) { failed = true; throw error; } })
+      .then(() => { if (failed) throw new Error("not sent"); });
+  };
+  async function openPreview(item: Preview) {
+    try {
+      const bytes = await downloadOrderFile(token, item.draftId, item.fileId);
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+      link.href = url; link.download = item.fileName; document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (error) { setFailure(errorMessage(error)); }
+  }
   function older() {
     restoreFrom.current = thread.current?.scrollHeight ?? null;
     void chat.loadOlder().catch(error => { restoreFrom.current = null; setFailure(errorMessage(error)); });
@@ -154,6 +178,10 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
         {!chat.loading && !entries.length && !chat.error && <p className="muted chat-empty">Chưa có tin nhắn. Hãy trao đổi yêu cầu ngay tại đây để có căn cứ khi cần phân xử.</p>}
         {entries.map(entry => entry.ruling && chat.dispute
           ? <RulingCard key={entry.key} dispute={chat.dispute} />
+          : entry.amendment
+          ? <AmendmentCard key={entry.key} item={entry.amendment} busy={sending} decide={accept => void deliver(() => chat.decideAmend(entry.amendment!.draftId, entry.amendment!.id, accept))} />
+          : entry.preview
+          ? <PreviewCard key={entry.key} item={entry.preview} busy={sending} open={item => void openPreview(item)} answer={(approve, note) => void deliver(() => chat.answerPreview(entry.preview!.draftId, entry.preview!.id, { approve, note: note.trim() || undefined }))} />
           : entry.addendum
           ? <AddendumCard key={entry.key} item={entry.addendum} busy={sending} decide={accept => void deliver(() => chat.decide(entry.addendum!.id, accept))} />
           : entry.message?.senderRole === "System"
@@ -172,6 +200,8 @@ export default function OrderChat({ token, view, onFilesChanged }: { token: stri
       {hasNew && <button type="button" className="secondary compact-button chat-new" onClick={toBottom}>Có tin mới</button>}
     </div>
     {canPropose && <AddendumForm busy={sending} propose={propose} />}
+    {canAmend && <AmendmentForm busy={sending} propose={input => quietly(() => chat.amend(view.draft.id, input))} />}
+    {canPreview && <PreviewForm token={token} draftId={view.draft.id} busy={sending} submit={input => chat.preview(view.draft.id, input).then(onFilesChanged)} />}
     {arbiterActive && <EvidenceRequestForm busy={sending} submit={input => {
       let failed = false;
       return deliver(async () => { try { await chat.askEvidence(input); } catch (error) { failed = true; throw error; } })

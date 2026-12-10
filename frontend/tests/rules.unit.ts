@@ -97,6 +97,18 @@ test("Terms digest binds canonical JSON to displayed terms and current contract"
   d.termsJson = JSON.stringify(terms); d.termsHash = sha256(toUtf8Bytes(d.termsJson));
   d.standardTermsVersion = "other"; expect(() => validateTerms(order, network)).toThrow();
 });
+test("Version 4 terms also bind the order's group and software terms", () => {
+  const order = view(), d = order.draft;
+  Object.assign(d, { productType: "source", kind: "Milestone", sequence: 2, license: "license", deliverables: "Mã nguồn", supportDays: 30, revisionRounds: 2, standardTermsVersion: "2026-12-v4" });
+  const terms = { version: 4, chainId: 31337, contract: network.contractAddress, deploymentId: d.deploymentId, clientReference: d.clientReference, buyer, seller, arbiter,
+    description: d.description, acceptanceCriteria: d.acceptanceCriteria, amountWei: d.amountWei, deliveryDeadline: d.deliveryDeadline, reviewWindow: d.reviewWindow,
+    feeBps: 100, productType: "source", standardTermsVersion: "2026-12-v4", standardTermsHash: "0x" + "cd".repeat(32),
+    kind: "Milestone", sequence: 2, parentReference: "0x" + "ab".repeat(32), license: "license", deliverables: "Mã nguồn", supportDays: 30, revisionRounds: 2 };
+  d.termsJson = JSON.stringify(terms); d.termsHash = sha256(toUtf8Bytes(d.termsJson));
+  expect(() => validateTerms(order, network)).not.toThrow();
+  d.revisionRounds = 5; expect(() => validateTerms(order, network)).toThrow();
+  d.revisionRounds = 2; d.license = "transfer"; expect(() => validateTerms(order, network)).toThrow();
+});
 test("Seller must accept before funding; either party can cancel only before funding", () => {
   const order = view(); order.chain!.state = "Created";
   expect(actions(order, buyer, network, 50).deposit).toBe(false);

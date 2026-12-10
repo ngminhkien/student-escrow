@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { decideAddendum, getChat, getChatUnread, markChatRead, proposeAddendum, requestEvidence, sendChatMessage } from "../../services/orders";
+import { decideAddendum, decideAmendment, decidePreview, proposeAmendment, submitPreview, getChat, getChatUnread, markChatRead, proposeAddendum, requestEvidence, sendChatMessage } from "../../services/orders";
 import { errorMessage } from "../../wallet";
-import type { Addendum, ChatEvent, ChatMessage, ChatPage, DisputeCase, EvidenceRequest, ProposeAddendumRequest } from "../../domain/types";
+import type { Addendum, Amendment, Preview, ChatEvent, ChatMessage, ChatPage, DisputeCase, EvidenceRequest, ProposeAddendumRequest } from "../../domain/types";
 
 export const CHAT_POLL_MS = 3000;
 const CHAT_MAX_BACKOFF_MS = 30000;
 const CHAT_PAGE_SIZE = 100;
 const UNREAD_POLL_MS = 15000;
 
-type ChatState = { role: string; state: string; canSend: boolean; messages: ChatMessage[]; events: ChatEvent[]; addenda: Addendum[]; dispute: DisputeCase | null; loading: boolean; error: string };
-const initial: ChatState = { role: "", state: "", canSend: false, messages: [], events: [], addenda: [], dispute: null, loading: true, error: "" };
+type ChatState = { role: string; state: string; canSend: boolean; messages: ChatMessage[]; events: ChatEvent[]; addenda: Addendum[]; amendments: Amendment[]; previews: Preview[]; dispute: DisputeCase | null; loading: boolean; error: string };
+const initial: ChatState = { role: "", state: "", canSend: false, messages: [], events: [], addenda: [], amendments: [], previews: [], dispute: null, loading: true, error: "" };
 
 const merge = (current: ChatMessage[], incoming: ChatMessage[]) => {
   if (!incoming.length) return current;
@@ -65,7 +65,7 @@ export function useOrderChat(token: string, id: string) {
         if (stopped) return;
         absorb(page.messages);
         backlog = forward && page.messages.length === CHAT_PAGE_SIZE;
-        setChat(previous => ({ role: page.role, state: page.state, canSend: page.canSend, messages: merge(previous.messages, page.messages), events: page.events, addenda: page.addenda ?? [], dispute: page.dispute ?? null, loading: false, error: "" }));
+        setChat(previous => ({ role: page.role, state: page.state, canSend: page.canSend, messages: merge(previous.messages, page.messages), events: page.events, addenda: page.addenda ?? [], amendments: page.amendments ?? [], previews: page.previews ?? [], dispute: page.dispute ?? null, loading: false, error: "" }));
         delay = CHAT_POLL_MS;
         if (lastSeq.current > markedSeq.current) {
           markedSeq.current = lastSeq.current;
@@ -125,7 +125,13 @@ export function useOrderChat(token: string, id: string) {
     wake.current();
   }, [token, id, absorb]);
 
-  return { ...chat, hasOlder, send, loadOlder, propose, decide, askEvidence };
+  // GĐ 11. Amendments and previews belong to one order of the room, so each call names it.
+  const amend = useCallback(async (draftId: string, input: { title: string; content: string }) => { await proposeAmendment(token, draftId, input); wake.current(); }, [token]);
+  const decideAmend = useCallback(async (draftId: string, amendmentId: string, accept: boolean) => { await decideAmendment(token, draftId, amendmentId, accept); wake.current(); }, [token]);
+  const preview = useCallback(async (draftId: string, input: { fileId: string; note?: string }) => { await submitPreview(token, draftId, input); wake.current(); }, [token]);
+  const answerPreview = useCallback(async (draftId: string, previewId: string, input: { approve: boolean; note?: string }) => { await decidePreview(token, draftId, previewId, input); wake.current(); }, [token]);
+
+  return { ...chat, hasOlder, send, loadOlder, propose, decide, askEvidence, amend, decideAmend, preview, answerPreview };
 }
 
 export function useChatUnread(token: string) {

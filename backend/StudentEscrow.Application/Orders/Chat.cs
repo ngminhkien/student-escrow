@@ -17,7 +17,7 @@ public sealed record ChatMessageView(long Seq, string SenderRole, bool Mine, str
 // Taken from the verified chain journal on every read, so a person cannot post one.
 public sealed record ChatEventView(string Name, long BlockNumber, int LogIndex, bool Addendum);
 public sealed record ChatPage(string Role, string State, bool CanSend, long LatestSeq, IReadOnlyList<ChatMessageView> Messages, IReadOnlyList<ChatEventView> Events,
-    IReadOnlyList<AddendumView> Addenda, DisputeView? Dispute = null);
+    IReadOnlyList<AddendumView> Addenda, DisputeView? Dispute = null, IReadOnlyList<AmendmentView>? Amendments = null, IReadOnlyList<PreviewView>? Previews = null);
 public sealed record ChatUnreadView(Guid DraftId, int Count);
 
 public static class ChatRules

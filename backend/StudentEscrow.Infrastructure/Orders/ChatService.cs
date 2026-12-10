@@ -60,9 +60,10 @@ public sealed class ChatService(StudentEscrowDbContext db, ManifestProvider mani
         var now = clock.GetUtcNow();
         var addenda = await db.Set<OrderAddendum>().AsNoTracking().Where(item => item.RootDraftId == room.Id).OrderBy(item => item.CreatedAt).ToListAsync(ct);
         var dispute = await DisputeAsync(id, ct);
+        var (amendments, previews) = await new ContractService(db, clock).RoomCardsAsync(room.Id, userId, room.Role, ct);
         return new ChatPage(room.Role, room.State, room.CanSend, latest,
             rows.ConvertAll(item => ToView(item, userId, files.Find(file => file.Id == item.FileId))), await EventsAsync(room, ct),
-            addenda.ConvertAll(item => AddendumRules.ToView(item, userId, room.Role, now)), dispute);
+            addenda.ConvertAll(item => AddendumRules.ToView(item, userId, room.Role, now)), dispute, amendments, previews);
     }
 
     private async Task<IReadOnlyList<ChatEventView>> EventsAsync(Room room, CancellationToken ct)

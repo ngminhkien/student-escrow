@@ -35,7 +35,8 @@ public sealed class AddendumService(StudentEscrowDbContext db, IOrderService ord
     }
 
     private Task<int> ChildrenAsync(Guid rootId, CancellationToken ct) =>
-        db.Set<OrderDraft>().AsNoTracking().CountAsync(item => item.ParentDraftId == rootId, ct);
+        // Milestones and the warranty order share the parent but are not extra work.
+        db.Set<OrderDraft>().AsNoTracking().CountAsync(item => item.ParentDraftId == rootId && (item.Kind == null || item.Kind == OrderKinds.Addendum), ct);
 
     public async Task<AddendumView> ProposeAsync(Guid userId, Guid id, ProposeAddendumRequest request, CancellationToken ct)
     {

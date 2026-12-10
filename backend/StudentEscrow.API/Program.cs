@@ -160,6 +160,7 @@ builder.Services.AddSingleton(risk);
 builder.Services.AddSingleton<IRiskModel>(services => new MlRiskModel(risk.ModelDirectory, services.GetRequiredService<ILogger<MlRiskModel>>()));
 builder.Services.AddScoped<RiskService>();
 builder.Services.AddScoped<ChatService>();
+builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped(services => new AddendumService(services.GetRequiredService<StudentEscrowDbContext>(), services.GetRequiredService<IOrderService>(),
     services.GetRequiredService<TimeProvider>(), services.GetService<IChainGateway>()));
 builder.Services.AddScoped<AnalyticsService>();

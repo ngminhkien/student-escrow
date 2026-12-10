@@ -1,16 +1,11 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { JOB_MAX_DAYS, parsePriceVnd } from "../../domain/jobs";
-import { short } from "../../domain/rules";
 import type { Addendum, ProposeAddendumRequest } from "../../domain/types";
 import Money from "../../shared/ui/Money";
 
 const STATUS: Record<Addendum["status"], string> = { Pending: "Đang chờ trả lời", Accepted: "Đã đồng ý", Rejected: "Đã từ chối", Expired: "Đã hết hạn" };
 const expiry = (value: string) => new Date(value).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
-
-export function ParentOrderLabel({ parentId }: { parentId: string }) {
-  return <a className="addendum-label" href={`?order=${parentId}`}>Phát sinh của đơn #{short(parentId)}</a>;
-}
 
 export function AddendumCard({ item, busy, decide }: { item: Addendum; busy: boolean; decide: (accept: boolean) => void }) {
   return <article className="addendum-card" aria-label="Đề xuất đơn phát sinh">

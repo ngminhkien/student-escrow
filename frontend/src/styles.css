@@ -947,3 +947,22 @@ tr.selected { background: #f0f0f0; }
 .kyc-person { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: end; margin: 12px 0; }
 .kyc-calibration-tool, .kyc-calibration-result, .kyc-scores { margin-top: 20px; }
 .kyc-spread { margin: 8px 0; padding-left: 20px; }
+
+/* GĐ 11: software terms, milestones, combined contract. */
+.software-terms { border: 1px solid var(--line, #d9dee7); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; }
+.software-terms legend { font-weight: 600; padding: 0 6px; }
+.software-terms .check { display: flex; gap: 8px; align-items: center; }
+.milestone-row { border-top: 1px dashed var(--line, #d9dee7); padding-top: 8px; display: grid; gap: 8px; }
+.milestone-row h4 { margin: 0; }
+.warranty-start { border: 1px solid var(--line, #d9dee7); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.contract-sheet { border: 1px solid var(--line, #d9dee7); border-radius: 10px; padding: 12px 14px; margin-top: 12px; display: grid; gap: 10px; }
+.contract-sheet dl { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; gap: 4px 12px; margin: 0; }
+.contract-sheet dd { margin: 0; overflow-wrap: anywhere; }
+.contract-order { border-top: 1px solid var(--line, #d9dee7); padding-top: 8px; }
+.contract-order h4 { margin: 0 0 6px; }
+@media print {
+  body.print-contract * { visibility: hidden !important; }
+  body.print-contract .contract-sheet, body.print-contract .contract-sheet * { visibility: visible !important; }
+  body.print-contract .contract-sheet { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; }
+  body.print-contract .no-print { display: none !important; }
+}

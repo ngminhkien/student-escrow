@@ -35,6 +35,8 @@ public static class DemoReset
         await db.Set<JobOffer>().ExecuteDeleteAsync(ct);
         await db.Set<JobPost>().ExecuteDeleteAsync(ct);
         await db.Set<OrderAddendum>().ExecuteDeleteAsync(ct);
+        await db.Set<ContractAmendment>().ExecuteDeleteAsync(ct);
+        await db.Set<PreviewRound>().ExecuteDeleteAsync(ct);
         await db.Set<DisputeCase>().ExecuteDeleteAsync(ct);
         await db.Set<FileDownloadLog>().ExecuteDeleteAsync(ct);
         await db.Set<OrderFile>().ExecuteDeleteAsync(ct);

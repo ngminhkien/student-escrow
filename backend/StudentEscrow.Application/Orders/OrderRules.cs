@@ -30,16 +30,19 @@ public static class OrderRules
     }
 
     // Fixed property order, UTF-8, no whitespace. Return the exact bytes as TermsJson for clients.
-    public static void Seal(OrderDraft draft, long chainId, string contract)
+    public static void Seal(OrderDraft draft, long chainId, string contract, string? parentReference = null)
     {
         draft.TermsJson = JsonSerializer.Serialize(new
         {
-            version = 3, chainId, contract, deploymentId = draft.DeploymentId,
+            version = 4, chainId, contract, deploymentId = draft.DeploymentId,
             clientReference = draft.ClientReference, buyer = draft.Buyer, seller = draft.Seller,
             arbiter = draft.Arbiter, description = draft.Description, acceptanceCriteria = draft.AcceptanceCriteria,
             amountWei = draft.AmountWei, deliveryDeadline = draft.DeliveryDeadline, reviewWindow = draft.ReviewWindow,
             feeBps = 100, productType = draft.ProductType, standardTermsVersion = draft.StandardTermsVersion,
-            standardTermsHash = StandardTerms.Find(draft.StandardTermsVersion)?.Hash ?? ""
+            standardTermsHash = StandardTerms.Find(draft.StandardTermsVersion)?.Hash ?? "",
+            // Version 4: where the order sits in its group, and the software terms.
+            kind = draft.Kind, sequence = draft.Sequence, parentReference, license = draft.License, deliverables = draft.Deliverables,
+            supportDays = draft.SupportDays, revisionRounds = draft.RevisionRounds
         });
         draft.TermsHash = Hash(Encoding.UTF8.GetBytes(draft.TermsJson));
     }
@@ -52,8 +55,8 @@ public static class OrderRules
 
     public static async Task<byte[]> ReadFileAsync(Stream source, string kind, string name, CancellationToken ct, string? productType = null)
     {
-        var limit = kind switch { "product" => ProductTypes.Limit(productType), "evidence" => EvidenceLimit,
-            _ => throw new ApplicationError("INVALID_FILE_KIND", "Use product or evidence.", 400) };
+        var limit = kind switch { "product" => ProductTypes.Limit(productType), "evidence" or "preview" => EvidenceLimit,
+            _ => throw new ApplicationError("INVALID_FILE_KIND", "Use product, evidence or preview.", 400) };
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
         int count;
@@ -89,7 +92,7 @@ public static class OrderRules
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException) { valid = false; }
         }
-        else if (kind == "evidence")
+        else if (kind is "evidence" or "preview")
         {
             valid = extension switch
             {
@@ -108,6 +111,7 @@ public static class OrderRules
         var files = existing.ToArray();
         if ((kind == "product" && files.Any(f => f.Kind == "product"))
             || (kind == "evidence" && files.Count(f => f.Kind == "evidence") >= 5)
+            || (kind == "preview" && files.Count(f => f.Kind == "preview") >= ContractRules.MaxPreviewFiles)
             || files.Sum(f => f.Length) + length > TotalLimit)
             throw new ApplicationError("FILE_QUOTA", "One immutable product file and at most five evidence files per order.", 409);
     }

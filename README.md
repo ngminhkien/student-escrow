@@ -156,6 +156,19 @@ Tài khoản **Kế toán** là tài khoản duy nhất xử lý tiền thật: 
 
 **Sau khi cập nhật:** contract đã đổi nên phải deploy lại, rồi Admin xác minh lại ví và thêm ít nhất một Arbiter. Nếu chưa có Arbiter, form tạo đơn sẽ báo và không cho lưu.
 
+## Hợp đồng phần mềm (GĐ 11)
+
+Bản demo, không phải văn bản pháp lý. Không sửa contract: số tiền và hạn giao vẫn theo blockchain. Điều khoản chuẩn `2026-12-v4` thêm mục 11–15; đơn cũ giữ phiên bản đã đồng ý.
+
+- **Điều khoản phần mềm** (`termsJson` version 4): form tạo đơn có quyền với sản phẩm (chuyển quyền sở hữu hoặc cấp quyền sử dụng), số lần yêu cầu sửa (0–5, mặc định 2), số ngày hỗ trợ, danh sách bàn giao. Đơn từ Sàn và đơn phát sinh dùng mặc định hoặc kế thừa đơn gốc.
+- **Phụ lục điều chỉnh:** khi đơn `Funded`, Buyer hoặc Seller đề xuất trong chat (tiêu đề, nội dung). Bên kia đồng ý trong 24 giờ. Phụ lục đã đồng ý có số thứ tự và hash SHA-256 nối với `termsHash` của đơn hoặc hash phụ lục trước; mỗi đơn một phụ lục chờ, tối đa 10.
+- **Bản xem trước:** khi đơn `Funded`, Seller gửi ảnh hoặc PDF (5 MB, file loại `preview`) kèm ghi chú. Buyer bấm "Đạt" hoặc "Yêu cầu sửa"; hết số lần yêu cầu sửa thì chỉ còn "Đạt". Không thay cho bàn giao trên chain.
+- **Hợp đồng tổng hợp:** nút "Xem hợp đồng tổng hợp" trong chi tiết đơn (Buyer, Seller, Arbiter): đơn gốc, các đơn liên kết, phụ lục kèm hash, bản xem trước. "In / Lưu PDF" dùng lệnh in của trình duyệt.
+- **Giữ lại bảo hành 10%:** tick khi tạo đơn (tổng tiền là bội số của 1.000 ₫). Tạo hai đơn: đơn chính 90% và đơn bảo hành 10% (nhãn "Bảo hành của đơn #…"), ký quỹ từng đơn như thường. Khi đơn chính `Completed`, Seller bấm "Bắt đầu bảo hành" (gắn sản phẩm của đơn chính) rồi xác nhận bàn giao. Thời gian nghiệm thu của đơn bảo hành là 14 ngày, hoặc 14 phút nếu thời gian phản hồi của đơn chính dưới 1 ngày (đơn demo). Buyer tranh chấp trong thời gian đó nếu lỗi không được sửa; hết hạn Seller nhận phần giữ lại. Seller không bắt đầu trước hạn giao của đơn bảo hành (hạn đơn chính + thời gian phản hồi + 7 ngày, đơn demo + 1 ngày) thì Buyer hoàn được 10%.
+- **Chia mốc:** "Thêm mốc" (tối đa 3 mốc). Nội dung, tiền, hạn ở phần chính là mốc 1; mỗi mốc là một đơn riêng (nhãn "Mốc n của đơn #…"), hạn mốc sau muộn hơn mốc trước. Không dùng cùng với giữ lại bảo hành.
+- Đơn liên kết (phát sinh, mốc, bảo hành) dùng chung phòng chat với đơn đầu tiên; giới hạn 3 đơn phát sinh chỉ đếm đơn phát sinh.
+- API: `GET /api/orders/{id}/contract`, `POST {id}/amendments`, `{id}/amendments/{aid}/decision`, `{id}/previews`, `{id}/previews/{pid}/decision`, `{id}/warranty/start`. Bảng `ContractAmendment`, `PreviewRound`, cột mới của `OrderDraft` (migration `SoftwareContract`); `demo-run` xoá cả hai bảng.
+
 ## Sàn giao dịch: đăng yêu cầu và đề xuất
 
 Ngoài cách tạo đơn trực tiếp bằng email Seller, Buyer có thể đăng yêu cầu ở tab **Sàn** (tiêu đề, mô tả, tiêu chí nghiệm thu, loại sản phẩm, ngân sách tham khảo, thời gian giao và nghiệm thu). Seller có KYC `VERIFIED` gửi đề xuất gồm giá, thời gian và lời nhắn; được sửa hoặc rút khi chưa được chọn. Tab **Công việc** liệt kê yêu cầu mình đăng và đề xuất mình gửi.

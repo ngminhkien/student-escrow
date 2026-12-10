@@ -1,5 +1,5 @@
 import { api, downloadFile } from "../infrastructure/http/client";
-import type { DisputeDossier, DisputeCase, DisputeReason, EvidenceRequest, Addendum, ProposeAddendumRequest, Arbiter, ChainEvent, ChatMessage, ChatPage, ChatUnread, CreateOrderRequest, OrderAction, OrderFile, OrderView, PartyLookup, StandardTerms } from "../domain/types";
+import type { Amendment, ContractView, Preview, DisputeDossier, DisputeCase, DisputeReason, EvidenceRequest, Addendum, ProposeAddendumRequest, Arbiter, ChainEvent, ChatMessage, ChatPage, ChatUnread, CreateOrderRequest, OrderAction, OrderFile, OrderView, PartyLookup, StandardTerms } from "../domain/types";
 
 const segment = (id: string) => encodeURIComponent(id);
 const offset = (skip: number) => Math.max(0, Math.floor(Number.isFinite(skip) ? skip : 0));
@@ -23,6 +23,12 @@ export function getChat(token: string, id: string, cursor: { afterSeq?: number; 
 export const sendChatMessage = (token: string, id: string, input: { text?: string; fileId?: string }, signal?: AbortSignal): Promise<ChatMessage> => api(`/orders/${segment(id)}/chat`, token, "POST", input, signal);
 export const proposeAddendum = (token: string, id: string, input: ProposeAddendumRequest): Promise<Addendum> => api(`/orders/${segment(id)}/addenda`, token, "POST", input);
 export const decideAddendum = (token: string, id: string, addendumId: string, accept: boolean): Promise<Addendum> => api(`/orders/${segment(id)}/addenda/${segment(addendumId)}/decision`, token, "POST", { accept });
+export const proposeAmendment = (token: string, id: string, input: { title: string; content: string }): Promise<Amendment> => api(`/orders/${segment(id)}/amendments`, token, "POST", input);
+export const decideAmendment = (token: string, id: string, amendmentId: string, accept: boolean): Promise<Amendment> => api(`/orders/${segment(id)}/amendments/${segment(amendmentId)}/decision`, token, "POST", { accept });
+export const submitPreview = (token: string, id: string, input: { fileId: string; note?: string }): Promise<Preview> => api(`/orders/${segment(id)}/previews`, token, "POST", input);
+export const decidePreview = (token: string, id: string, previewId: string, input: { approve: boolean; note?: string }): Promise<Preview> => api(`/orders/${segment(id)}/previews/${segment(previewId)}/decision`, token, "POST", input);
+export const startWarranty = (token: string, id: string): Promise<OrderFile> => api(`/orders/${segment(id)}/warranty/start`, token, "POST");
+export const getContract = (token: string, id: string, signal?: AbortSignal): Promise<ContractView> => api(`/orders/${segment(id)}/contract`, token, "GET", undefined, signal);
 export const openDispute = (token: string, id: string, input: { reason: DisputeReason; detail: string }): Promise<DisputeCase> => api(`/orders/${segment(id)}/dispute`, token, "POST", input);
 export const requestEvidence = (token: string, id: string, input: EvidenceRequest): Promise<ChatMessage> => api(`/orders/${segment(id)}/evidence-requests`, token, "POST", input);
 export const recordRuling = (token: string, id: string, input: { sellerShareBps: number; text: string }): Promise<DisputeCase> => api(`/orders/${segment(id)}/ruling`, token, "POST", input);

@@ -182,6 +182,23 @@ Chuẩn bị ảnh giả (2–4 ảnh): mở ảnh mặt một thành viên trê
 
 ---
 
+## 4b. GĐ 11: Hợp đồng phần mềm (thêm 10/12)
+
+Cần chạy lại `demo-run.ps1 -Restart` để có migration và điều khoản `2026-12-v4`. Buyer 1, Seller 1 ở hai trình duyệt. Thời gian phản hồi để mặc định 300 giây (đơn demo).
+
+- [ ] **Điều khoản phần mềm:** Buyer 1 tạo đơn C bằng email, chọn "Seller giữ quyền, Buyer được sử dụng", 1 lần yêu cầu sửa, 30 ngày hỗ trợ, ghi danh sách bàn giao. Chi tiết đơn (cột phải) hiện đủ các mục này. Seller chấp nhận, Buyer ký quỹ.
+- [ ] **Phụ lục:** trong chat đơn C, Buyer bấm "Đề xuất phụ lục điều chỉnh", nhập tiêu đề và nội dung. Seller thấy thẻ có nút "Đồng ý phụ lục"; bấm đồng ý. Thẻ đổi thành "Phụ lục số 1" kèm hash. Đề xuất thêm một phụ lục và để bên kia từ chối: không có số, không có hash.
+- [ ] **Một phụ lục chờ:** khi đang có phụ lục chờ, đề xuất thêm bị chặn kèm thông báo.
+- [ ] **Bản xem trước:** Seller bấm "Gửi bản xem trước", chọn một ảnh PNG/JPG. Buyer thấy thẻ "Bản xem trước vòng 1", ghi chú rồi "Yêu cầu sửa". Seller gửi ảnh khác (vòng 2): Buyer chỉ còn "Đạt" (nút "Yêu cầu sửa" mờ, ghi đã dùng hết 1 lần). Bấm "Đạt". Seller không gửi thêm được.
+- [ ] **Hợp đồng tổng hợp:** bấm "Xem hợp đồng tổng hợp": có các bên, điều khoản phần mềm, phụ lục số 1 kèm hash, hai vòng xem trước; "Hash hợp đồng hiện hành" bằng hash phụ lục số 1. Bấm "In / Lưu PDF", chọn "Microsoft Print to PDF": bản in chỉ có phần hợp đồng.
+- [ ] **Phụ lục sau bàn giao:** Seller bàn giao đơn C. Nút đề xuất phụ lục và gửi bản xem trước biến mất.
+- [ ] **Bảo hành:** Buyer 1 tạo đơn D 100.000 ₫, tick "Giữ lại 10%". Danh sách có hai đơn: 90.000 ₫ và 10.000 ₫ (nhãn "Bảo hành của đơn #…", tiêu đề "Bảo hành 14 phút cho đơn: …"). Ký quỹ cả hai. Ở đơn bảo hành, Seller bấm "Bắt đầu bảo hành" trước khi đơn chính hoàn tất: bị báo "Bảo hành bắt đầu sau khi đơn chính hoàn tất".
+- [ ] Hoàn tất đơn chính (Seller giao, Buyer nghiệm thu). Seller bấm lại "Bắt đầu bảo hành": file sản phẩm xuất hiện trong đơn bảo hành; xác nhận bàn giao. Hạn phản hồi của đơn bảo hành là khoảng 14 phút sau. Hết 14 phút không tranh chấp: Seller nhận 10%.
+- [ ] **Tổng tiền lẻ:** tick bảo hành với 100.500 ₫: bị từ chối (cần bội số 1.000 ₫).
+- [ ] **Chia mốc:** Buyer 1 tạo đơn E, bấm "Thêm mốc" hai lần, nhập nội dung, tiền, hạn tăng dần. Danh sách có ba đơn ("Mốc 1 của đơn chia mốc", "Mốc 2 của đơn #…", "Mốc 3 của đơn #…"), mỗi đơn ký quỹ và bàn giao riêng, chat chung một phòng. Đặt hạn mốc 2 sớm hơn mốc 1: bị từ chối. Khi đã thêm mốc, ô giữ lại bảo hành bị khoá.
+
+---
+
 ## 5. Sau khi test
 
 - [ ] Chốt 5 quy tắc ở 4.0: giữ nguyên, đổi ngưỡng (đã lưu ở trang hiệu chỉnh), hay đổi quy tắc.

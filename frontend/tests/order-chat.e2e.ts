@@ -11,9 +11,12 @@ const view = (state: string) => ({ draft, chain: { orderId: "1", state, sellerNe
   parties: { buyer: { fullName: "Bên Mua", email: "bu***@x.y" }, seller: { fullName: "Bên Bán", email: "se***@x.y" }, arbiter: { fullName: "Trọng Tài", email: "ar***@x.y" } } });
 const message = (seq: number, mine: boolean, text: string) => ({ seq, senderRole: mine ? "Buyer" : "Seller", mine, text, file: null, chainBlock: seq * 10, createdAt: new Date(Date.UTC(2026, 10, 5, 8, seq)).toISOString() });
 
-type Chat = { role: string; state: string; canSend: boolean; messages: any[]; events: { name: string; blockNumber: number; logIndex: number; addendum?: boolean }[]; addenda?: any[]; dispute?: any };
+type Chat = { role: string; state: string; canSend: boolean; messages: any[]; events: { name: string; blockNumber: number; logIndex: number; addendum?: boolean }[]; addenda?: any[]; dispute?: any; amendments?: any[]; previews?: any[] };
 
 const addendum = (overrides: Record<string, unknown> = {}) => ({ id: "a1", proposerRole: "Seller", mine: false, canDecide: true, amountWei: "2000000000000000", description: "Thêm trang quản trị", acceptanceCriteria: "Đăng nhập được", deliveryDays: 3, status: "Pending", draftId: null, chainBlock: 1, createdAt: "2026-11-05T08:00:00Z", expiresAt: "2026-11-06T08:00:00Z", ...overrides });
+
+const amendment = (overrides: Record<string, unknown> = {}) => ({ id: "m1", draftId: id, proposerRole: "Seller", mine: false, canDecide: true, title: "Đổi sang React", content: "Dùng React thay Vue", status: "Pending", number: null, previousHash: null, hash: null, chainBlock: 1, createdAt: "2026-11-05T08:00:00Z", expiresAt: "2026-11-06T08:00:00Z", decidedAt: null, ...overrides });
+const preview = (overrides: Record<string, unknown> = {}) => ({ id: "v1", draftId: id, round: 3, fileId: "f1", fileName: "trang-chu.png", note: "Bản cuối", status: "Pending", buyerNote: null, canDecide: true, canRequestChanges: false, revisionRounds: 2, chainBlock: 1, createdAt: "2026-11-05T08:00:00Z", decidedAt: null, ...overrides });
 
 async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: () => boolean; dossier?: unknown } = {}) {
   const asks: string[] = [];
@@ -40,7 +43,7 @@ async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: (
       asks.push(url.search);
       if (options.fail?.()) return route.fulfill({ status: 500, json: { code: "X", message: "Lỗi" } });
       const after = Number(url.searchParams.get("afterSeq") ?? 0);
-      return route.fulfill({ json: { role: chat.role, state: chat.state, canSend: chat.canSend, latestSeq: chat.messages.length, messages: chat.messages.filter(item => item.seq > after), events: chat.events, addenda: chat.addenda, dispute: chat.dispute ?? null } });
+      return route.fulfill({ json: { role: chat.role, state: chat.state, canSend: chat.canSend, latestSeq: chat.messages.length, messages: chat.messages.filter(item => item.seq > after), events: chat.events, addenda: chat.addenda, dispute: chat.dispute ?? null, amendments: chat.amendments, previews: chat.previews } });
     }
     if (path.includes("/addenda")) {
       const body = route.request().postDataJSON();
@@ -50,6 +53,26 @@ async function open(page: Page, chat: Chat, options: { wallet?: string; fail?: (
       (chat.addenda ??= []).push(card);
       return route.fulfill({ json: card });
     }
+    if (path.includes("/amendments")) {
+      const body = route.request().postDataJSON();
+      posted.push(body);
+      if (path.endsWith("/decision")) { const card = chat.amendments!.find(item => path.includes(item.id)); Object.assign(card, body.accept ? { status: "Accepted", number: 1, hash: "0x" + "77".repeat(32), previousHash: draft.termsHash } : { status: "Rejected" }, { canDecide: false }); return route.fulfill({ json: card }); }
+      const card = amendment({ id: "m2", mine: true, canDecide: false, proposerRole: "Buyer", title: body.title, content: body.content });
+      (chat.amendments ??= []).push(card);
+      return route.fulfill({ json: card });
+    }
+    if (path.includes("/previews/")) {
+      const body = route.request().postDataJSON();
+      posted.push(body);
+      const card = chat.previews!.find(item => path.includes(item.id));
+      Object.assign(card, { status: body.approve ? "Approved" : "ChangesRequested", buyerNote: body.note ?? null, canDecide: false, canRequestChanges: false });
+      return route.fulfill({ json: card });
+    }
+    if (path.endsWith("/contract")) return route.fulfill({ json: { roomId: id, role: chat.role, parties: view("Funded").parties, generatedAt: "2026-12-10T08:00:00Z",
+      orders: [{ id, kind: null, sequence: null, state: chat.state, description: draft.description, acceptanceCriteria: draft.acceptanceCriteria, amountWei: draft.amountWei,
+        deliveryDeadline: draft.deliveryDeadline, reviewWindow: draft.reviewWindow, productType: "source", license: "license", deliverables: "Mã nguồn và README", supportDays: 30,
+        revisionRounds: 2, standardTermsVersion: "2026-12-v4", termsHash: draft.termsHash, currentHash: "0x" + "77".repeat(32),
+        amendments: (chat.amendments ?? []).filter(item => item.status === "Accepted"), previews: chat.previews ?? [] }] } });
     if (path.endsWith("/evidence-requests")) {
       const body = route.request().postDataJSON();
       posted.push(body);
@@ -161,7 +184,7 @@ test("a party proposes extra work on a funded order from the chat", async ({ pag
 
 test("the other party accepts a proposal and can open the new order", async ({ page }) => {
   const { posted } = await open(page, { role: "Buyer", state: "Funded", canSend: true, messages: [], events: [{ name: "Deposited", blockNumber: 1, logIndex: 0, addendum: true }], addenda: [addendum()] });
-  await expect(page.getByText("Đơn phát sinh: Buyer đã ký quỹ.")).toBeVisible();
+  await expect(page.getByText("Đơn liên kết: Buyer đã ký quỹ.")).toBeVisible();
   const card = page.getByRole("article", { name: "Đề xuất đơn phát sinh" });
   await expect(card).toContainText("Seller đề xuất · Đang chờ trả lời");
   await card.getByRole("button", { name: "Đồng ý" }).click();
@@ -252,4 +275,42 @@ test("the Arbiter's dossier lists the reason, file hashes against the chain and 
   await expect(panel).toContainText("Buyer tải game.zip");
   await expect(panel).toContainText("Từ yêu cầu trên sàn: Game 2D");
   await expect(panel).toContainText("3 tin, trong đó 1 yêu cầu bổ sung bằng chứng");
+});
+
+test("GĐ 11: a party proposes an amendment, the other agrees, and the combined contract lists it with its hash", async ({ page }) => {
+  const chat: Chat = { role: "Buyer", state: "Funded", canSend: true, messages: [], events: [], amendments: [amendment()] };
+  const { posted } = await open(page, chat);
+  const log = page.getByRole("log", { name: "Tin nhắn" });
+  await expect(log).toContainText("Phụ lục: Đổi sang React");
+  await page.getByRole("button", { name: "Đồng ý phụ lục" }).click();
+  await expect(log).toContainText("Phụ lục số 1: Đổi sang React");
+  await expect(log).toContainText("Hash: 0x77777777");
+
+  await page.getByRole("button", { name: "Đề xuất phụ lục điều chỉnh" }).click();
+  const form = page.getByRole("form", { name: "Đề xuất phụ lục điều chỉnh" });
+  await form.getByLabel("Tiêu đề").fill("Thêm dark mode");
+  await form.getByLabel("Nội dung điều chỉnh").fill("Có nút chuyển giao diện tối");
+  await form.getByRole("button", { name: "Gửi phụ lục" }).click();
+  await expect(log).toContainText("Phụ lục: Thêm dark mode");
+  expect(posted).toEqual([{ accept: true }, { title: "Thêm dark mode", content: "Có nút chuyển giao diện tối" }]);
+
+  await page.getByRole("button", { name: "Xem hợp đồng tổng hợp" }).click();
+  const sheet = page.getByRole("region", { name: "Hợp đồng tổng hợp" });
+  await expect(sheet).toContainText("Seller giữ quyền, Buyer được sử dụng");
+  await expect(sheet).toContainText("Đổi sang React");
+  await expect(sheet).toContainText("0x" + "77".repeat(32));
+  await expect(sheet.getByRole("button", { name: "In / Lưu PDF" })).toBeEnabled();
+});
+
+test("GĐ 11: once the agreed change requests are used up the Buyer can only approve a preview", async ({ page }) => {
+  const chat: Chat = { role: "Buyer", state: "Funded", canSend: true, messages: [], events: [], previews: [preview()] };
+  const { posted } = await open(page, chat);
+  const card = page.getByRole("article", { name: "Bản xem trước" });
+  await expect(card).toContainText("Bản xem trước vòng 3");
+  await card.getByLabel("Ghi chú cho Seller").fill("Còn lệch nút");
+  await expect(card.getByRole("button", { name: "Yêu cầu sửa" })).toBeDisabled();
+  await expect(card).toContainText("Đã dùng hết 2 lần yêu cầu sửa");
+  await card.getByRole("button", { name: "Đạt" }).click();
+  await expect(card).toContainText("Buyer đã duyệt");
+  expect(posted).toEqual([{ approve: true, note: "Còn lệch nút" }]);
 });

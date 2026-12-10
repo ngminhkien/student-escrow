@@ -87,7 +87,8 @@ public sealed class ProductTypeTests
     [Fact]
     public void PublishedTermsKeepTheirHashes()
     {
-        Assert.Equal("2026-11-v3", StandardTerms.Current.Version);
+        Assert.Equal("2026-12-v4", StandardTerms.Current.Version);
+        Assert.NotNull(StandardTerms.Find("2026-11-v3"));
         Assert.NotNull(StandardTerms.Find("2026-11-v2"));
         Assert.NotNull(StandardTerms.Find("2026-11-v1"));
         Assert.Contains("20 MB", StandardTerms.Current.Text);

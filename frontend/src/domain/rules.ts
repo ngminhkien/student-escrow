@@ -34,8 +34,11 @@ export function validateTerms(view: OrderView, network: NetworkStatus) {
   if (!network.deploymentId || !network.contractAddress || d.deploymentId !== network.deploymentId) throw new Error("Đơn thuộc deployment cũ. Hãy tạo bản nháp mới.");
   if (sha256(toUtf8Bytes(d.termsJson)) !== d.termsHash) throw new Error("Hash điều khoản không khớp.");
   const terms = JSON.parse(d.termsJson);
-  // Version 3 seals the product type; version 2 drafts predate it and deliver source code.
-  const typed = terms.version === 3 ? (terms.productType ?? null) === (d.productType ?? null) : terms.version === 2 && (d.productType ?? "source") === "source";
+  // Version 3 seals the product type; version 2 drafts predate it and deliver source code. Version 4 adds the group and the software terms (GĐ 11).
+  const same = (left: unknown, right: unknown) => (left ?? null) === (right ?? null);
+  const software = terms.version !== 4 || (same(terms.kind, d.kind) && same(terms.sequence, d.sequence) && same(terms.license, d.license)
+    && same(terms.deliverables, d.deliverables) && same(terms.supportDays, d.supportDays) && same(terms.revisionRounds, d.revisionRounds));
+  const typed = software && (terms.version === 3 || terms.version === 4 ? same(terms.productType, d.productType) : terms.version === 2 && (d.productType ?? "source") === "source");
   if (!typed || terms.standardTermsVersion !== d.standardTermsVersion || !terms.standardTermsHash || String(terms.chainId) !== network.chainId || !sameAddress(terms.contract, network.contractAddress)
     || terms.deploymentId !== d.deploymentId || terms.clientReference !== d.clientReference
     || !sameAddress(terms.buyer, d.buyer) || !sameAddress(terms.seller, d.seller) || !sameAddress(terms.arbiter, d.arbiter)
