@@ -1,6 +1,6 @@
 # Phần 04 — Đơn hàng, file và đồng bộ blockchain local
 
-API giữ bản nháp và file; contract quyết định tiền/trạng thái. Worker Nethereum chỉ đọc RPC, không có private key và không ký giao dịch. Việc ký cho ví lưu ký nằm ở `POST /api/orders/{id}/actions` (xem README gốc). Sản phẩm chỉ tải được bởi Seller cho đến khi có `Delivered` trên chain; Arbiter được tải thêm khi đơn đang tranh chấp.
+API giữ bản nháp và file; contract quyết định tiền/trạng thái. Worker Nethereum chỉ đọc RPC, không có private key và không ký giao dịch. Việc ký cho ví lưu ký nằm ở `POST /api/orders/{id}/actions` (xem `docs/HUONG_DAN_CHI_TIET.md`). Sản phẩm chỉ tải được bởi Seller cho đến khi có `Delivered` trên chain; Arbiter được tải thêm khi đơn đang tranh chấp.
 
 ## Chạy và kiểm thử trên PowerShell
 

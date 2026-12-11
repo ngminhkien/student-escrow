@@ -1,6 +1,6 @@
 # StudentEscrow Frontend — React + TypeScript + MetaMask
 
-> Khi đăng ký, người dùng chọn hệ thống giữ ví hộ hoặc tự giữ ví bằng MetaMask. Tài khoản chọn ví lưu ký không cần MetaMask, số tiền hiển thị bằng VND (1 ETH = 10.000 ₫). Các hướng dẫn MetaMask dưới đây chỉ áp dụng cho tài khoản liên kết ví tự giữ. Xem mục "Ví lưu ký, số dư và tỷ giá VND" ở README gốc.
+> Khi đăng ký, người dùng chọn hệ thống giữ ví hộ hoặc tự giữ ví bằng MetaMask. Tài khoản chọn ví lưu ký không cần MetaMask, số tiền hiển thị bằng VND (1 ETH = 10.000 ₫). Các hướng dẫn MetaMask dưới đây chỉ áp dụng cho tài khoản liên kết ví tự giữ. Xem mục "Ví lưu ký, số dư và tỷ giá VND" trong `docs/HUONG_DAN_CHI_TIET.md`.
 
 Giao diện ứng dụng với trang đăng nhập riêng, sidebar theo tài khoản, thẻ ví/số dư/gas và bố cục thích ứng điện thoại. React + TypeScript + Vite + ethers; không có UI framework. API và smart contract vẫn quyết định quyền/trạng thái. File ABI được import trực tiếp từ `blockchain/deployment/Escrow.abi.json`, không duy trì một bản ABI riêng.
 
@@ -20,7 +20,7 @@ Thiết kế áp dụng skill local `ui-ux-pro-max` theo hướng Minimalism & S
 
 ## Chạy cả phần 4 và 5
 
-Dùng Node 22.13+ trong dòng 22 hoặc Node 24.x (theo `engines` trong `package.json`), SQL Server và .NET theo README gốc. Các lệnh sau chạy từ gốc `student-escrow` trừ khi đã `cd`.
+Dùng Node 22.13+ trong dòng 22 hoặc Node 24.x (theo `engines` trong `package.json`), SQL Server và .NET theo `docs/HUONG_DAN_CHI_TIET.md`. Các lệnh sau chạy từ gốc `student-escrow` trừ khi đã `cd`.
 
 **Chuẩn bị một lần hoặc sau khi cập nhật dependencies:**
 
